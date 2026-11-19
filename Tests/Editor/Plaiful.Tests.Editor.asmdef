@@ -6,6 +6,10 @@
         "Plaiful.Unity",
         "Plaiful.Content",
         "Plaiful",
+        "Plaiful.Auth",
+        "Plaiful.Player",
+        "Plaiful.Analytics",
+        "Plaiful.Editor",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

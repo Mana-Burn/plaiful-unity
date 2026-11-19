@@ -4,7 +4,7 @@ using UnityEngine;
 namespace PlaifulSdk.Samples
 {
     /// <summary>
-    /// Quickstart, part 1: start Plaiful, sign a player in, list one agent's records and show the first record's
+    /// Quickstart, part 1: start Plaiful (which signs an anonymous player in), list one agent's records and show the first record's
     /// image. Add it to an empty GameObject, set <see cref="agent"/>, and press Play.
     /// </summary>
     public sealed class QuickstartContent : MonoBehaviour
@@ -12,33 +12,23 @@ namespace PlaifulSdk.Samples
         [Tooltip("A SmartBuilder agent of your product, by its bare name (Window > Plaiful > Validate setup lists them).")]
         [SerializeField] private string agent = "npc-portraits";
 
-        [Tooltip("Sign in as an anonymous player of the product's game Firebase project (a stand-in until Plaiful.Auth).")]
-        [SerializeField] private bool signInAnonymously = true;
-
         private string _status = "Starting...";
         private int _count;
         private Texture2D _image;
 
         private async void Start()
         {
-            var started = await Plaiful.StartAsync();
+            var started = await QuickstartBoot.StartOnce();
             if (!started.Ok)
             {
                 _status = started.Error.Message;
                 return;
             }
 
-            if (signInAnonymously)
+            if (!Plaiful.Auth.IsSignedIn)
             {
-                var player = new AnonymousTokenProvider(Plaiful.Settings.firebase.webApiKey);
-                var signedIn = await player.SignInAsync();
-                if (!signedIn.Ok)
-                {
-                    _status = "Sign-in failed: " + signedIn.Error.Message;
-                    return;
-                }
-
-                Plaiful.TokenProvider = player;
+                _status = "No player signed in: " + (Plaiful.Auth.LastError?.Message ?? "the config has no firebase.webApiKey.");
+                return;
             }
 
             var records = await Plaiful.Content.ListAsync(agent);

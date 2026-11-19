@@ -32,8 +32,8 @@ namespace PlaifulSdk.Editor
     }
 
     /// <summary>
-    /// <b>Validate setup</b>: read-only checks that name what's missing in plain words. Nothing here signs a player in
-    /// or changes anything on the platform.
+    /// <b>Validate setup</b>: checks that name what's missing in plain words. They change nothing on the platform; the
+    /// sample read signs one anonymous player in to the game's Firebase project (kept in EditorPrefs and reused).
     /// </summary>
     internal static class SetupValidator
     {
@@ -78,9 +78,102 @@ namespace PlaifulSdk.Editor
             }
 
             checks.Add(await CheckAgentsAsync(partner, product));
-            checks.Add(new SetupCheck("Sample record", CheckState.Skip,
-                "Reading a record needs a player signed in to the game's Firebase project; that check comes with Plaiful.Auth (U1). The quickstart sample reads one now."));
+            checks.AddRange(await CheckSampleReadAsync(config, partner, http));
             return checks;
+        }
+
+        /// <summary>
+        /// A real read as a player: an anonymous sign-in to the game's Firebase project (one player per editor, reused),
+        /// one record of the product's first agent, and the player profile route (which shows whether the access mode
+        /// admits anonymous players).
+        /// </summary>
+        internal static async Task<List<SetupCheck>> CheckSampleReadAsync(PlaifulConfig config, PartnerApi partner, IHttp http, ISessionStore store = null)
+        {
+            var checks = new List<SetupCheck>();
+            var env = config.BuildEnvironment;
+            var label = env.ToId();
+            var values = config.Get(env).Normalized();
+            var signInTitle = label + ": anonymous sign-in";
+            if (!values.HasGameFirebase || values.firebase.webApiKey == null || values.apiBaseUrl == null)
+            {
+                checks.Add(new SetupCheck(label + ": sample read", CheckState.Skip, "Needs the " + label + " gateway and the game's Firebase web config (see above)."));
+                return checks;
+            }
+
+            var project = values.firebase.projectId;
+            var auth = new FirebaseRestAuth(values.firebase, http, store ?? new EditorPrefsSessionStore(),
+                new FirebaseRestAuthOptions { StorageKey = "validate." + project });
+            var signedIn = await PlaifulAuthStartup.RestoreOrSignInAnonymouslyAsync(auth, true);
+            if (!signedIn.Ok)
+            {
+                checks.Add(FirebaseAuthErrors.IsMethodDisabled(signedIn.Error)
+                    ? new SetupCheck(signInTitle, CheckState.Warn,
+                        "Anonymous sign-in is off in " + project + ", so players can't start playing before they sign in, and this check can't read as a player. " +
+                        "Someone with the game's Firebase console turns it on: Authentication > Sign-in method > Anonymous > Enable.")
+                    : new SetupCheck(signInTitle, CheckState.Warn, "Couldn't sign an anonymous player in to " + project + ": " + signedIn.Error.Message));
+                return checks;
+            }
+
+            checks.Add(new SetupCheck(signInTitle, CheckState.Pass, "Signed in to " + project + " as an anonymous player (" + signedIn.Value.Uid + "; this editor reuses it)."));
+            var api = new ApiClient(http, auth, new ApiClientOptions { Retry = RetryPolicy.None, TimeoutSeconds = 15, Delay = MainThreadDispatcher.Delay });
+
+            var recordTitle = label + ": sample record";
+            string agent = null;
+            if (partner != null && partner.HasSession && config.ProductId != null)
+            {
+                var agents = await partner.ListAgentsAsync(config.ProductId);
+                if (agents.Ok && agents.Value.Count > 0) agent = agents.Value[0].Name;
+            }
+
+            if (agent == null)
+            {
+                checks.Add(new SetupCheck(recordTitle, CheckState.Skip,
+                    partner != null && partner.HasSession ? "The product has no agents to read yet." : "Sign in to Plaiful (or run plaiful login) so the check can pick one of the product's agents."));
+            }
+            else
+            {
+                var read = await api.GetJsonAsync(values.apiBaseUrl + "/game/" + Uri.EscapeDataString(agent) + "?limit=1");
+                if (read.Ok)
+                {
+                    var items = ContentReader.UnwrapItems(read.Value);
+                    checks.Add(new SetupCheck(recordTitle, CheckState.Pass, "Read " + (items?.Count ?? 0) + " record of " + agent + " from the gateway as that player."));
+                }
+                else
+                {
+                    checks.Add(new SetupCheck(recordTitle, CheckState.Fail, ReadFailure(read.Error, agent, project)));
+                }
+            }
+
+            var profileTitle = label + ": player profile";
+            var profile = await api.SendAsync(HttpRequest.Get(values.apiBaseUrl + "/game/player-profile"));
+            var status = profile.Ok ? profile.Status : profile.Error.Status;
+            if (profile.Ok || ProfileClient.IsMissingProfile(profile.Error))
+            {
+                checks.Add(new SetupCheck(profileTitle, CheckState.Pass, "The profile route admits anonymous players in " + label + ": play-first saves work."));
+            }
+            else if (profile.Error.IsNotApproved)
+            {
+                checks.Add(new SetupCheck(profileTitle, CheckState.Warn,
+                    "The profile route refuses anonymous players in " + label + " (403 not_approved): the product's access mode is allowlist (verified Google emails only) or closed. " +
+                    "Records still load, but play-first saves need the mode open, or the player's uid on the approved list. Plaiful sets it (the CLI and CMS can't): ask Plaiful."));
+            }
+            else
+            {
+                checks.Add(new SetupCheck(profileTitle, status >= 500 ? CheckState.Fail : CheckState.Warn, "GET /game/player-profile answered " + profile.Error + "."));
+            }
+
+            return checks;
+        }
+
+        private static string ReadFailure(PlaifulError error, string agent, string project)
+        {
+            if (error.ServerCode == "wrong_firebase_project" || (error.Status == 403 && !error.IsNotApproved))
+            {
+                return "The gateway refused a " + project + " token for " + agent + " (" + error + "): its game Firebase project isn't " + project + ". Run Set Firebase in the CMS, then Write config.";
+            }
+
+            if (error.Status == 401) return "The gateway refused the player's token for " + agent + " (401): its game Firebase isn't set (Set Firebase in the CMS).";
+            return "Couldn't read " + agent + ": " + error + ".";
         }
 
         private static async Task<SetupCheck> CheckFirebaseAsync(ApiClient api, string label, EnvironmentConfig values, string product)

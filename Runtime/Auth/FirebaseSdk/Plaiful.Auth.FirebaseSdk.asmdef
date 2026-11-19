@@ -1,0 +1,20 @@
+{
+    "name": "Plaiful.Auth.FirebaseSdk",
+    "rootNamespace": "PlaifulSdk",
+    "references": [
+        "Plaiful.Core",
+        "Plaiful.Unity",
+        "Plaiful.Auth"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "PLAIFUL_FIREBASE_SDK"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

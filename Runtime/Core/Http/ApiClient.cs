@@ -75,12 +75,18 @@ namespace PlaifulSdk
         }
 
         /// <summary>Sends a JSON request and parses the JSON reply. An empty reply is a JSON null.</summary>
-        public async Task<PlaifulResult<JToken>> SendJsonAsync(
+        public Task<PlaifulResult<JToken>> SendJsonAsync(
             string method, string url, JToken body = null, AuthMode auth = AuthMode.Required, CancellationToken cancellationToken = default)
+        {
+            return SendJsonAsync(method, url, body, auth, null, cancellationToken);
+        }
+
+        /// <summary>Sends a JSON request with its own retry policy (null uses the client's) and parses the JSON reply.</summary>
+        public async Task<PlaifulResult<JToken>> SendJsonAsync(string method, string url, JToken body, AuthMode auth, RetryPolicy retry, CancellationToken cancellationToken)
         {
             var request = new HttpRequest(method, url);
             if (body != null) request.WithJsonBody(body.ToString(Formatting.None));
-            var sent = await SendAsync(request, auth, cancellationToken);
+            var sent = await SendAsync(request, auth, retry, cancellationToken);
             if (!sent.Ok) return sent.AsFailure<JToken>();
             var text = sent.Value.Text;
             if (string.IsNullOrWhiteSpace(text)) return PlaifulResult<JToken>.Success(JValue.CreateNull(), sent.Status);
@@ -97,9 +103,19 @@ namespace PlaifulSdk
         /// <summary>
         /// Sends a request with the platform's rules and returns the raw response. Any status outside 2xx is a failure.
         /// </summary>
-        public async Task<PlaifulResult<HttpResponse>> SendAsync(HttpRequest request, AuthMode auth = AuthMode.Required, CancellationToken cancellationToken = default)
+        public Task<PlaifulResult<HttpResponse>> SendAsync(HttpRequest request, AuthMode auth = AuthMode.Required, CancellationToken cancellationToken = default)
+        {
+            return SendAsync(request, auth, null, cancellationToken);
+        }
+
+        /// <summary>
+        /// Like <see cref="SendAsync(HttpRequest, AuthMode, CancellationToken)"/>, with its own retry policy
+        /// (for example to retry an idempotent POST on <c>429</c>). Null uses the client's policy.
+        /// </summary>
+        public async Task<PlaifulResult<HttpResponse>> SendAsync(HttpRequest request, AuthMode auth, RetryPolicy retry, CancellationToken cancellationToken)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
+            var policy = retry ?? _options.Retry;
             if (auth == AuthMode.Required && Tokens == null)
             {
                 return PlaifulResult<HttpResponse>.Failure(PlaifulError.NotConfigured("No token provider is set: sign a player in before calling " + Describe(request.Url) + "."));
@@ -121,6 +137,10 @@ namespace PlaifulSdk
                     try
                     {
                         token = await Tokens.GetTokenAsync(refreshed);
+                    }
+                    catch (PlaifulTokenException e)
+                    {
+                        return PlaifulResult<HttpResponse>.Failure(e.Error);
                     }
                     catch (Exception e)
                     {
@@ -160,9 +180,9 @@ namespace PlaifulSdk
                 }
 
                 var now = Now();
-                if (_options.Retry != null && _options.Retry.ShouldRetry(request.Method, response, retries, now))
+                if (policy != null && policy.ShouldRetry(request.Method, response, retries, now))
                 {
-                    var delay = _options.Retry.GetDelay(retries, response, now, NextJitter());
+                    var delay = policy.GetDelay(retries, response, now, NextJitter());
                     retries++;
                     try
                     {

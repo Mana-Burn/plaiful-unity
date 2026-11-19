@@ -31,6 +31,31 @@ namespace PlaifulSdk
     }
 
     /// <summary>
+    /// The Google OAuth client the game's desktop and editor builds use to link (or sign in with) a Google account:
+    /// a "Desktop app" OAuth client in the Google Cloud project behind the game's Firebase project. Public values
+    /// (Google treats an installed app's client secret as not confidential); WebGL and the Firebase Unity SDK don't
+    /// use it.
+    /// </summary>
+    [Serializable]
+    public sealed class GoogleSignInConfig
+    {
+        /// <summary>The OAuth client id, <c>….apps.googleusercontent.com</c>.</summary>
+        public string desktopClientId;
+
+        /// <summary>The Desktop client's secret (Google requires it for the code exchange), or empty.</summary>
+        public string desktopClientSecret;
+
+        /// <summary>True when a client id is set.</summary>
+        public bool IsConfigured => ConfigValues.Clean(desktopClientId) != null;
+
+        /// <summary>A copy.</summary>
+        public GoogleSignInConfig Clone()
+        {
+            return new GoogleSignInConfig { desktopClientId = desktopClientId, desktopClientSecret = desktopClientSecret };
+        }
+    }
+
+    /// <summary>
     /// One environment's client configuration: the same values as the product's <c>client-config.md</c>
     /// (the field names match its JSON block), plus the analytics ingest key.
     /// </summary>

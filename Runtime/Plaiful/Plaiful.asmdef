@@ -4,7 +4,10 @@
     "references": [
         "Plaiful.Core",
         "Plaiful.Unity",
-        "Plaiful.Content"
+        "Plaiful.Content",
+        "Plaiful.Auth",
+        "Plaiful.Player",
+        "Plaiful.Analytics"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

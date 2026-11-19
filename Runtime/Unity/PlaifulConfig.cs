@@ -29,6 +29,16 @@ namespace PlaifulSdk
         [SerializeField] private EnvironmentConfig staging = new EnvironmentConfig();
         [SerializeField] private EnvironmentConfig prod = new EnvironmentConfig();
 
+        [Tooltip("The Google OAuth Desktop client for linking Google accounts in the editor and desktop builds (one per game).")]
+        [SerializeField] private GoogleSignInConfig googleSignIn = new GoogleSignInConfig();
+
+        /// <summary>The game's Google OAuth Desktop client (the same in every environment; never null).</summary>
+        public GoogleSignInConfig GoogleSignIn
+        {
+            get => googleSignIn ?? (googleSignIn = new GoogleSignInConfig());
+            set => googleSignIn = value ?? new GoogleSignInConfig();
+        }
+
         /// <summary>The environment chosen in the asset (the editor's switcher writes it).</summary>
         public PlaifulEnvironment SelectedEnvironment
         {

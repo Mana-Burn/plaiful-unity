@@ -5,7 +5,10 @@
         "Plaiful.Core",
         "Plaiful.Unity",
         "Plaiful.Content",
-        "Plaiful"
+        "Plaiful",
+        "Plaiful.Auth",
+        "Plaiful.Player",
+        "Plaiful.Analytics"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

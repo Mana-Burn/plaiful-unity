@@ -5,6 +5,22 @@ using UnityEngine;
 
 namespace PlaifulSdk
 {
+    /// <summary>How <see cref="Plaiful.StartAsync"/> signs the player in.</summary>
+    public enum PlaifulSignIn
+    {
+        /// <summary>
+        /// Play first: restore the player saved on this device, or sign a new anonymous player in (no screen). Link
+        /// Google or Apple later with <see cref="Plaiful.Auth"/>; the uid stays the same. The default.
+        /// </summary>
+        Anonymous,
+
+        /// <summary>Restore the player saved on this device; sign nobody in when there is none (the game shows its sign-in).</summary>
+        RestoreOnly,
+
+        /// <summary>Don't sign anyone in at start.</summary>
+        None,
+    }
+
     /// <summary>What <see cref="Plaiful.StartAsync"/> starts with. Every setting is optional.</summary>
     public sealed class PlaifulStartOptions
     {
@@ -15,10 +31,22 @@ namespace PlaifulSdk
         public PlaifulEnvironment? Environment { get; set; }
 
         /// <summary>
-        /// Supplies the player's Firebase ID token. Can also be set later through <see cref="Plaiful.TokenProvider"/>,
-        /// once the player signs in.
+        /// The game's own token provider (its own sign-in). When set, the SDK's sign-in isn't used:
+        /// <see cref="Plaiful.Auth"/> has no provider. Can also be set later through <see cref="Plaiful.TokenProvider"/>.
         /// </summary>
         public ITokenProvider TokenProvider { get; set; }
+
+        /// <summary>How the SDK's own sign-in starts. Default <see cref="PlaifulSignIn.Anonymous"/> (play first).</summary>
+        public PlaifulSignIn SignIn { get; set; } = PlaifulSignIn.Anonymous;
+
+        /// <summary>Where the player's session is kept. Defaults to <see cref="PlayerPrefsSessionStore"/>.</summary>
+        public ISessionStore SessionStore { get; set; }
+
+        /// <summary>The SDK's sign-in provider, replacing the platform's default (tests, custom Firebase setups).</summary>
+        public IPlaifulAuth AuthProvider { get; set; }
+
+        /// <summary>Analytics settings. Analytics runs when the environment has an ingest URL and key.</summary>
+        public AnalyticsClientOptions Analytics { get; set; }
 
         /// <summary>The transport. Defaults to <see cref="UnityHttp"/>; tests pass a fake.</summary>
         public IHttp Http { get; set; }
@@ -36,10 +64,11 @@ namespace PlaifulSdk
     /// <summary>
     /// The Plaiful SDK's entry point. Start it once, then use the modules:
     /// <code>
-    /// await Plaiful.StartAsync();
+    /// await Plaiful.StartAsync();                         // config, environment, and an anonymous player (play first)
+    /// var profile = await Plaiful.Player.LoadOrCreateAsync();
     /// var crew = await Plaiful.Content.ListAsync("crew-portraits");
-    /// if (!crew.Ok) { ShowOffline(crew.Error); return; }
-    /// var portrait = await Plaiful.Assets.LoadTextureAsync(crew.Value[0]);
+    /// Plaiful.Analytics.Track("level_started", new Dictionary&lt;string, object&gt; { ["level"] = 3 });
+    /// await Plaiful.Auth.LinkGoogleAsync();               // later, from a button: same uid, progress kept
     /// </code>
     /// Calls never throw for network, configuration or sign-in failures: check each result's <c>Ok</c>. Using a
     /// module before <see cref="StartAsync"/> is a programming error and throws.
@@ -49,7 +78,11 @@ namespace PlaifulSdk
         private static ApiClient _api;
         private static ContentClient _content;
         private static AssetsClient _assets;
+        private static PlaifulAuth _auth;
+        private static PlayerClient _player;
+        private static AnalyticsClient _analytics;
         private static ITokenProvider _tokens;
+        private static bool _tokensAreSdk;
 
         /// <summary>True after <see cref="StartAsync"/> has run (even when the config was incomplete).</summary>
         public static bool IsStarted { get; private set; }
@@ -64,8 +97,9 @@ namespace PlaifulSdk
         public static PlaifulConfig Config { get; private set; }
 
         /// <summary>
-        /// Supplies the signed-in player's Firebase ID token. Set it when the player signs in (or pass it to
-        /// <see cref="StartAsync"/>); until then, calls that need a player fail with <see cref="PlaifulErrorCode.NotConfigured"/>.
+        /// Supplies the signed-in player's Firebase ID token. The SDK's own sign-in (<see cref="Auth"/>) sets it; a game
+        /// with its own sign-in sets its provider here (or in <see cref="StartAsync"/>). Until a player is signed in,
+        /// calls that need one fail with <see cref="PlaifulErrorCode.NotConfigured"/>.
         /// </summary>
         public static ITokenProvider TokenProvider
         {
@@ -73,9 +107,23 @@ namespace PlaifulSdk
             set
             {
                 _tokens = value;
+                _tokensAreSdk = value != null && _auth != null && ReferenceEquals(value, _auth.Provider);
                 if (_api != null) _api.Tokens = value;
+                _analytics?.SetUser(value?.Uid);
             }
         }
+
+        /// <summary>The player's sign-in: play first, link Google or Apple later.</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static PlaifulAuth Auth => Require(_auth);
+
+        /// <summary>The signed-in player's profile and creations.</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static PlayerClient Player => Require(_player);
+
+        /// <summary>Game events to the product's analytics (a no-op without an ingest URL and key).</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static AnalyticsClient Analytics => Require(_analytics);
 
         /// <summary>The game's records, from the product's own gateway.</summary>
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
@@ -86,23 +134,25 @@ namespace PlaifulSdk
         public static AssetsClient Assets => Require(_assets);
 
         /// <summary>
-        /// Starts the SDK: reads the config, picks the environment and builds the modules. The result fails with
-        /// <see cref="PlaifulErrorCode.NotConfigured"/> (and names what's missing) when the config is absent or
-        /// incomplete; the SDK still starts, and its calls report the same until the config is written.
+        /// Starts the SDK: reads the config, picks the environment, builds the modules, and signs the player in (by
+        /// default, the player saved on this device or a new anonymous one). The result fails with
+        /// <see cref="PlaifulErrorCode.NotConfigured"/> (naming what's missing) when the config is absent or
+        /// incomplete; the SDK still starts, and its calls report the same until the config is written. A failed
+        /// sign-in doesn't fail the start: see <see cref="PlaifulAuth.LastError"/>.
         /// </summary>
         public static async Task<PlaifulResult<EnvironmentConfig>> StartAsync(PlaifulStartOptions options = null)
         {
             options = options ?? new PlaifulStartOptions();
             await MainThreadDispatcher.SwitchToMainThread();
             if (!MainThreadDispatcher.IsInitialized) MainThreadDispatcher.Initialize();
+            if (IsStarted) Shutdown();
 
             var config = options.Config != null ? options.Config : PlaifulConfig.Load();
             var environment = options.Environment ?? (config != null ? config.BuildEnvironment : PlaifulEnvironment.Dev);
             var settings = config != null ? config.Get(environment).Normalized() : new EnvironmentConfig();
             var http = options.Http ?? new UnityHttp();
-            var tokens = options.TokenProvider ?? _tokens;
 
-            var api = new ApiClient(http, tokens, new ApiClientOptions
+            var api = new ApiClient(http, null, new ApiClientOptions
             {
                 // WebGL: a header the gateway's CORS rules don't list would fail the browser's preflight.
                 SendContractHeader = Application.platform != RuntimePlatform.WebGLPlayer,
@@ -119,20 +169,62 @@ namespace PlaifulSdk
                 PlaifulLog.Warning("The asset cache is off: " + e.Message);
             }
 
+            // The player's sign-in: the game's own provider, or the SDK's (REST, WebGL, or the Firebase Unity SDK).
+            IPlaifulAuth provider = null;
+            var gameTokens = options.TokenProvider ?? (_tokensAreSdk ? null : _tokens);
+            if (gameTokens == null)
+            {
+                provider = options.AuthProvider ?? PlaifulAuthFactory.Create(new PlaifulAuthContext
+                {
+                    Settings = settings,
+                    Environment = environment,
+                    Http = http,
+                    Store = options.SessionStore,
+                });
+            }
+
+            var auth = new PlaifulAuth(provider, config != null ? config.GoogleSignIn : null, http);
             _api = api;
-            _tokens = tokens;
+            _auth = auth;
+            _tokens = gameTokens ?? provider;
+            _tokensAreSdk = gameTokens == null && provider != null;
+            api.Tokens = _tokens;
             _content = new ContentClient(new ContentReader(api, settings.apiBaseUrl, options.Content));
             _assets = new AssetsClient(http, settings.assetCdnUrl, cache);
+            _player = new PlayerClient(api, settings, () => _tokens?.Uid);
+            _analytics = new AnalyticsClient(settings, environment, http, options.Analytics);
+            auth.UserChanged += user => _analytics?.SetUser(user?.Uid);
+            auth.SignedIn += user => _analytics?.SetUser(user?.Uid);
             Config = config;
             Environment = environment;
             Settings = settings;
             IsStarted = true;
+            _analytics.Start();
 
             if (config == null)
             {
                 const string none = "No PlaifulConfig in a Resources folder: open Window > Plaiful, sign in and write the config.";
                 PlaifulLog.Warning(none);
                 return PlaifulResult<EnvironmentConfig>.Failure(PlaifulError.NotConfigured(none));
+            }
+
+            if (provider != null && options.SignIn != PlaifulSignIn.None)
+            {
+                var signedIn = await auth.RestoreAsync(options.SignIn == PlaifulSignIn.Anonymous);
+                if (signedIn.Ok)
+                {
+                    PlaifulLog.Info("Player " + signedIn.Value + " signed in.");
+                }
+                else if (!(options.SignIn == PlaifulSignIn.RestoreOnly && signedIn.Error.Code == PlaifulErrorCode.NotFound))
+                {
+                    PlaifulLog.Warning("The player isn't signed in" + (provider.IsSignedIn ? " online yet" : string.Empty) + ": " + signedIn.Error.Message);
+                }
+
+                _analytics.SetUser(provider.Uid);
+            }
+            else if (provider == null && gameTokens == null && settings.HasGameFirebase)
+            {
+                PlaifulLog.Warning("No player sign-in: the " + environment.ToId() + " config has no firebase.webApiKey.");
             }
 
             var missing = settings.Missing();
@@ -143,17 +235,31 @@ namespace PlaifulSdk
                 return PlaifulResult<EnvironmentConfig>.Failure(PlaifulError.NotConfigured(message));
             }
 
-            PlaifulLog.Info("Started for " + settings.productId + " (" + environment.ToId() + "), gateway " + settings.apiBaseUrl + ".");
+            PlaifulLog.Info("Started for " + settings.productId + " (" + environment.ToId() + "), gateway " + settings.apiBaseUrl +
+                            (_analytics.Enabled ? ", analytics on" : ", analytics off (" + string.Join(", ", _analytics.Missing) + ")") + ".");
             return PlaifulResult<EnvironmentConfig>.Success(settings.Clone(), 0);
         }
 
-        /// <summary>Stops the SDK and saves the asset cache's index. <see cref="StartAsync"/> may be called again.</summary>
+        /// <summary>
+        /// Stops the SDK: saves the asset cache's index and writes queued analytics events to disk.
+        /// <see cref="StartAsync"/> may be called again. The player stays saved on the device.
+        /// </summary>
         public static void Shutdown()
         {
             _assets?.Cache?.Flush();
+            _analytics?.Stop();
             _api = null;
             _content = null;
             _assets = null;
+            _auth = null;
+            _player = null;
+            _analytics = null;
+            if (_tokensAreSdk)
+            {
+                _tokens = null;
+                _tokensAreSdk = false;
+            }
+
             Config = null;
             Settings = new EnvironmentConfig();
             IsStarted = false;
@@ -172,6 +278,7 @@ namespace PlaifulSdk
             // With domain reload off, statics survive between play sessions; start each one clean.
             Shutdown();
             _tokens = null;
+            _tokensAreSdk = false;
             Application.quitting -= OnQuitting;
             Application.quitting += OnQuitting;
         }

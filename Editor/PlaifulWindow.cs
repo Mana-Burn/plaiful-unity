@@ -60,6 +60,8 @@ namespace PlaifulSdk.Editor
                 DrawGame();
                 Section("Environment");
                 DrawEnvironment();
+                Section("Player sign-in");
+                DrawPlayerSignIn();
                 Section("Validate setup");
                 DrawValidate();
             }
@@ -89,7 +91,8 @@ namespace PlaifulSdk.Editor
             else if (EditorSession.IsValid)
             {
                 var until = EditorSession.ExpiresUtc.HasValue ? " until " + EditorSession.ExpiresUtc.Value.ToLocalTime().ToString("t") : string.Empty;
-                EditorGUILayout.LabelField("Signed in as " + EditorSession.Email + until + (_who != null && _who.Staff ? " (Plaiful staff)" : string.Empty));
+                var fromCli = EditorSession.Source == SessionSource.Cli ? " (from plaiful login)" : string.Empty;
+                EditorGUILayout.LabelField("Signed in as " + EditorSession.Email + until + fromCli + (_who != null && _who.Staff ? " (Plaiful staff)" : string.Empty), EditorStyles.wordWrappedLabel);
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     if (GUILayout.Button("Refresh")) RefreshAccount();
@@ -98,7 +101,7 @@ namespace PlaifulSdk.Editor
             }
             else
             {
-                EditorGUILayout.LabelField("Sign in with your Plaiful account. The CMS opens in your browser to approve this editor, as plaiful login does.", EditorStyles.wordWrappedLabel);
+                EditorGUILayout.LabelField("Sign in with your Plaiful account. The CMS opens in your browser to approve this editor, as plaiful login does (a current plaiful login is used without asking).", EditorStyles.wordWrappedLabel);
                 if (GUILayout.Button("Sign in to Plaiful")) SignIn();
             }
 
@@ -213,9 +216,11 @@ namespace PlaifulSdk.Editor
         private async void SignOut()
         {
             var api = EditorSession.Api();
+            var own = EditorSession.Source == SessionSource.Window;
             EditorSession.Clear();
             _who = null;
             Repaint();
+            if (!own) return; // the CLI's login stays valid for the CLI: only this editor stops using it
             try
             {
                 await api.LogoutAsync();
@@ -336,6 +341,42 @@ namespace PlaifulSdk.Editor
                 var missing = _config.Get(env).Missing();
                 var state = missing.Count == 0 ? "complete" : missing.Count >= 6 ? "not written" : "missing " + string.Join(", ", missing);
                 EditorGUILayout.LabelField(env.ToId(), state, EditorStyles.wordWrappedLabel);
+            }
+        }
+
+        // ── Player sign-in ──────────────────────────────────────────────────────────────────────────────────
+
+        private void DrawPlayerSignIn()
+        {
+            EditorGUILayout.LabelField(
+                "Players start as anonymous players (no screen) and can link Google later, keeping their progress. In the editor and desktop builds " +
+                "Google opens the browser through a Desktop app OAuth client of the game's Google Cloud project (the one behind its Firebase project). " +
+                "WebGL uses the Firebase JS SDK; mobile, the Firebase Unity SDK or a Google Sign-In plugin.",
+                EditorStyles.wordWrappedMiniLabel);
+            if (_config == null) return;
+            var google = _config.GoogleSignIn;
+            var id = EditorGUILayout.DelayedTextField(new GUIContent("Google client ID", "A Desktop app OAuth client id, ...apps.googleusercontent.com"), google.desktopClientId ?? string.Empty);
+            var secret = EditorGUILayout.DelayedTextField(new GUIContent("Google client secret",
+                "The Desktop client's secret. Google treats an installed app's secret as not confidential; it ships in desktop builds."), google.desktopClientSecret ?? string.Empty);
+            if (id != (google.desktopClientId ?? string.Empty) || secret != (google.desktopClientSecret ?? string.Empty))
+            {
+                Undo.RecordObject(_config, "Change Google sign-in");
+                _config.GoogleSignIn = new GoogleSignInConfig { desktopClientId = id.Trim(), desktopClientSecret = secret.Trim() };
+                EditorUtility.SetDirty(_config);
+                AssetDatabase.SaveAssets();
+            }
+
+            if (!google.IsConfigured)
+            {
+                EditorGUILayout.HelpBox("No Google client yet: linking Google in the editor and desktop builds reports \"not configured\" until one is set. Anonymous play works without it.", MessageType.None);
+            }
+
+            foreach (var env in PlaifulEnvironments.All)
+            {
+                var values = _config.Get(env);
+                var key = ConfigValues.Clean(values.analyticsIngestKey) != null;
+                var url = ConfigValues.Clean(values.analyticsIngestUrl) != null;
+                EditorGUILayout.LabelField(env.ToId() + " analytics", key && url ? "on (ingest key set)" : !url ? "off (no ingest URL)" : "off (no ingest key)", EditorStyles.wordWrappedLabel);
             }
         }
 

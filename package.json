@@ -1,14 +1,16 @@
 {
   "name": "com.plaiful.sdk",
   "displayName": "Plaiful SDK",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "unity": "2021.3",
   "unityRelease": "45f2",
-  "description": "Connects a Unity game to its Plaiful product: the product's client configuration per environment, its records from the product's own gateway, and their art from the product's CDN with an ETag disk cache. Includes Window > Plaiful to sign in, pick the game and validate the setup.",
+  "description": "Connects a Unity game to its Plaiful product: the client configuration per environment, play-first player sign-in (anonymous, then Google or Apple linked to the same account), the player profile and creations, analytics, records from the product's own gateway and art from its CDN. Includes Window > Plaiful to sign in, pick the game, validate the setup and keep each build to its own environment.",
   "keywords": [
     "plaiful",
     "live-ops",
     "content",
+    "auth",
+    "analytics",
     "sdk"
   ],
   "author": {
@@ -28,7 +30,7 @@
   "samples": [
     {
       "displayName": "Quickstart",
-      "description": "Starts Plaiful, lists one agent's records and shows the first record's image.",
+      "description": "Part 1: lists one agent's records and shows an image. Part 2: an anonymous player, a profile saved and reloaded, an analytics event, and linking a Google account.",
       "path": "Samples~/Quickstart"
     }
   ]
