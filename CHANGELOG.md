@@ -3,6 +3,80 @@
 All notable changes to this package are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - Unreleased
+
+Phase U3 (PLAI-243): characters and economy. Still client contract 0.1.
+
+### Added
+
+- **`Plaiful.Thespis`** (`ThespisClient`, over Core's `ThespisChat`): a game's THESPIS characters over the live
+  socket it shares with OVID's pushes. `SayAsync(personaId, text, options)` returns a `ThespisTurn` at once: its
+  `Chunk`, `TextReset`, `StatusChanged` and `DeltaReceived` events (on the main thread) show the reply as it comes, and
+  awaiting it gives a `PlaifulResult<ThespisReply>`: the whole text (`complete.fullResponse`, which corrects what the
+  pieces built), the `ThespisDelta` (conditions, telemetry, urgency, status, alert), the character's `ThespisState`
+  (mood, tension, cornered, the last appraisal), a guided task's `ThespisTaskJudgment`, and the cost estimate.
+  `NarrateAsync` sends a world event (narration, no player line). `ThespisSayOptions`: `SituationId`, `Event`,
+  `LiveState` (readings, concerns, a `ThespisTask` with `MarkCovered`), `SituationOverride` (32 KB at most),
+  `FreshContext`, `Timeout`, `Extra`; never `personaOverride`. `ResetMemoryAsync(personaIds)` is
+  `POST {apiBaseUrl}/game/thespis/reset-threads` (1 to 50 ids, de-duplicated).
+- One line in flight per connection (replies aren't tagged with their character): the others wait their turn, and a
+  line also waits while the socket reconnects. `ThespisTurn.Cancel()` (or the call's `CancellationToken`) gives a line
+  up; one already sent keeps its slot until its late reply arrives (or `DrainTimeout`, 30 s), so it can't be taken for
+  the next line's. A reply that doesn't come within `TurnTimeout` (90 s) fails with `timeout`; a socket that drops
+  mid-reply fails that line with `network` / `disconnected` (the next one goes after the reconnect). `auth_error`
+  maps to the line: `auth_required` waits for the socket's fresh-token handshake and sends the line once more,
+  `engine_not_allowed` is `forbidden`, `persona_override_not_allowed` and `situation_override_too_large` are
+  `bad_request`. A line the server would refuse (ids, an empty line, a task with no steps, an oversized override)
+  fails locally with `bad_request` / `invalid_request`. `ThespisClientOptions`: `MaxMessageChars` (2000),
+  `MaxLinesPerSession` (the server has no cap yet; `throttled` / `line_cap`), `ConnectIfNeeded` (connects
+  `Plaiful.Live` on the first line).
+- **Local generation**: `ThespisSayOptions.LocalRelease` sends `generation: "local"`; the server's `localGenerate`
+  request goes to the game's `LocalGenerator` (`LocalGenerateRequest`: the Ollama `/api/chat` body, best-of, the
+  preference, the board's readings; `Stream(text)` shows text as it's written), and its `LocalGenerateReply` goes back
+  as `localGenerateResult`. When the machine can't write it (`LocalGenerateReply.Fail("no_model")`), the server's
+  `localDeclined` sends the line again for the server to write (`LocalFallbackToServer`, on by default). A local line
+  the player gave up on is answered `failed: cancelled`, so it isn't stored as the character's words.
+- **`Plaiful.Wallet`** (`WalletClient`, over Core's `WalletRestClient`): the product wallet on the product's own
+  gateway (provision v15). Wallet "platform": `GetAsync` (`WalletBalances`: kinds and balances), `GetHistoryAsync`
+  (`WalletEntry`, newest first, limit 1 to 200), `ClaimAsync(questId, instanceId, bonus)` (`WalletClaim`: `Granted`,
+  `AlreadyClaimed`, `NextAfter` for a repeatable quest, `Balances`), `SpendAsync(kind, amount, reason, key, itemId)`
+  (`WalletSpend`; a new idempotency key per purchase unless one is passed, `AlreadyRecorded` for a repeat). Wallet
+  "game": `ReportAsync(entries)` (`WalletReportEntry`, each with its own key; `WalletReport`: recorded, duplicates).
+  `BalancesChanged` after each call that returns balances. Claims, spends and reports are retried on `429`/`5xx`
+  (the server records each once). Every body is checked with the server's rules first (`WalletRequests`).
+- Wallet errors: `402` is the new `PlaifulErrorCode.Insufficient` (`WalletErrors.IsInsufficient`); the `409` a route
+  answers until the MIDAS declaration picks its option is `WalletErrors.IsWrongWalletOption` (`wallet_not_platform` /
+  `wallet_not_game`); `not_live`, `not_priced`, `no_economy_tables`, `no_quest`, `wallet_unconfigured` and the `400`
+  codes are `WalletErrors` constants; `400 bad_entries` lists its problems (`WalletErrors.Problems`).
+- **Wallet outbox** (`WalletOutbox`, `FileWalletOutboxStore` in `{persistentDataPath}/Plaiful/Wallet`, one file per
+  environment and product): `QueueClaim` and `QueueReport` keep a claim or a report for a game played offline and send
+  it when they can (after sign-in, when the player changes, when one is queued, on focus; `FlushAsync` by hand), oldest
+  first, consecutive reports together (100 entries a request), only for the player they belong to. A failure that isn't
+  about the item (offline, `5xx`, signed out, `403`, the wallet option not set yet) keeps everything; one about the item
+  (`400`, `no_quest`, `not_live`, `not_priced`) drops it (`QueuedItemDropped`). Spends aren't queued.
+- Core: `PlaifulError.Details` (the server's error body), `PlaifulErrorCode.Insufficient`; the chat frame types
+  (`status`, `chunk`, `complete`, `stream_reset`, `state_delta`, `localGenerate`, `localDeclined`) and
+  `LiveActions.LocalGenerateResult`; `LiveSession.IsReauthenticating`.
+- `PlaifulStartOptions.Thespis` and `.Wallet`; `Plaiful.Thespis` and `Plaiful.Wallet`.
+- The Quickstart sample, part 4 (`QuickstartCharacters`): talk to one character (the reply streamed in, its mood and
+  world changes shown), reset its memory, read the balance and claim a quest.
+
+### Changed
+
+- `LiveSession`: a message refused after the handshake (`auth_error`) no longer drops the socket, even
+  `auth_required` after the one token refresh: it's that message's failure (THESPIS reports it on the line), and the
+  socket keeps carrying pushes. 0.3 closed the socket and stopped (`Refused`).
+- `LiveAuthFailure.ToError` names the chat refusals (`engine_not_allowed`, `persona_override_not_allowed`,
+  `situation_override_too_large`).
+
+### Ported from `@plaiful/client`, and extended
+
+- From `PrismSocket.sendMessage`: one turn at a time, held until the socket is authenticated, `chunk` text (or
+  `content`) joined, `complete`'s text preferred, `error` ending the turn, a 90 s turn timeout, deltas from
+  `delta` / `stateDelta` / `worldVariablesToSet`. Added: cancellation with a drain (the kit moved on and could take a
+  late reply for the next line), `stream_reset`, `auth_error` handling, local generation, typed state and judgment.
+- From `resetThespisThreads`: the same id rule (1 to 64 letters, digits, `_`, `-`; 1 to 50, de-duplicated).
+
 ## [0.3.0] - Unreleased
 
 Phase U2 (PLAI-242): live and story. Still client contract 0.1.

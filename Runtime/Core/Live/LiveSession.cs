@@ -165,6 +165,12 @@ namespace PlaifulSdk
         /// <summary>The last connection error (network, timeout, refusal), or null.</summary>
         public PlaifulError LastError { get; private set; }
 
+        /// <summary>
+        /// True while the session is sending a refreshed token on the same socket after a token problem (until the next
+        /// <c>auth_success</c> or refusal). THESPIS waits for it before sending a refused line again.
+        /// </summary>
+        public bool IsReauthenticating { get; private set; }
+
         /// <summary>The last state report (re-sent after every reconnect), or null.</summary>
         public GameStateReport LastReport => _lastReport?.Clone();
 
@@ -425,6 +431,7 @@ namespace PlaifulSdk
         private void OnAuthSucceeded(LiveAuthSuccess success)
         {
             if (State != LiveConnectionState.Authenticating && State != LiveConnectionState.Connected) return;
+            IsReauthenticating = false;
             ConnectionId = success.ConnectionId;
             LastAuthFailure = null;
             LastError = null;
@@ -461,11 +468,13 @@ namespace PlaifulSdk
             var epoch = _epoch;
             var handshake = failure.Type == LiveMessageTypes.AuthFailed;
             LastAuthFailure = failure;
+            IsReauthenticating = false;
 
             // A token problem: refresh the token once and authenticate again on the same socket.
             if (LiveAuthErrors.IsTokenProblem(failure.Error) && !_refreshed && _transport != null)
             {
                 _refreshed = true;
+                IsReauthenticating = true;
                 PlaifulLog.Info("Live socket: " + failure.Error + "; refreshing the token and authenticating again.");
                 string fresh = null;
                 try
@@ -485,10 +494,15 @@ namespace PlaifulSdk
                     SendRaw(LiveMessages.Authenticate(PlayerId, Product, fresh, _options.ClientVersion));
                     return;
                 }
+
+                IsReauthenticating = false;
             }
 
             Raise(AuthFailed, failure);
-            if (!handshake && failure.Error != LiveAuthErrors.AuthRequired) return; // one message refused; the socket stays
+
+            // One message refused (auth_error): the socket stays and keeps carrying pushes. A chat line still refused after
+            // the token refresh is that line's failure, not the connection's.
+            if (!handshake) return;
 
             // Refused: don't reconnect into the same answer.
             LastError = failure.ToError();
@@ -561,6 +575,7 @@ namespace PlaifulSdk
         private void DropTransport()
         {
             _awaitingPong = false;
+            IsReauthenticating = false;
             ConnectionId = null;
             var c = _connection;
             _connection = null;

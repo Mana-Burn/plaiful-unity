@@ -2,9 +2,9 @@
 
 Connects a Unity game to its Plaiful product: the product's settings for every environment, the player's sign-in
 (play first as an anonymous player, link Google or Apple later), their profile and creations, analytics, the
-product's records from its own gateway, their art from its CDN, OVID's quests, encounters and lore, and the live
-socket that pushes interstitial encounters. **Window › Plaiful** signs you in, writes the
-settings and checks the setup.
+product's records from its own gateway, their art from its CDN, OVID's quests, encounters and lore, the live
+socket that pushes interstitial encounters, THESPIS characters players talk to, and the game's wallet. **Window ›
+Plaiful** signs you in, writes the settings and checks the setup.
 
 Unity 2021.3 (from 2021.3.45f2), 2022.3 LTS and Unity 6. Apache-2.0.
 
@@ -97,10 +97,23 @@ await Plaiful.Ovid.ResolveQuestAsync(quest.QuestId, QuestResults.Success);
 await Plaiful.Ovid.ResolveInterstitialAsync(push, QuestResults.Success);  // what closes it
 ```
 
+### 5. Talk to a character, and pay a quest
+
+```csharp
+var turn = Plaiful.Thespis.SayAsync("vale", "Can you get the scrubber running?", new ThespisSayOptions { SituationId = "hard-landing" });
+turn.Chunk += piece => subtitle.text += piece;                           // the reply as it comes
+var reply = await turn;
+if (reply.Ok) ApplyThroughYourRules(reply.Value.Delta);                  // what the character changed, if anything
+
+var paid = await Plaiful.Wallet.ClaimAsync(quest.QuestId);               // wallet "platform": pays the quest once
+if (paid.Ok) ShowReward(paid.Value.Granted, paid.Value.Balances);
+```
+
 The **Quickstart** sample (**Package Manager › Plaiful SDK › Samples › Import**) does all of it: `QuickstartContent`
 lists records and shows an image; `QuickstartPlayer` saves and reloads a profile, sends events and has a **Link
 Google account** button; `QuickstartLive` connects the live socket, plays one quest's graph node by node and shows a
-pushed interstitial with buttons that close it.
+pushed interstitial with buttons that close it; `QuickstartCharacters` talks to one character, resets its memory,
+reads the balance and claims a quest.
 
 ### How calls behave
 
@@ -108,11 +121,13 @@ pushed interstitial with buttons that close it.
   failures are reported there, never thrown; check `Ok` and keep the game on its local path.
 - `Error.Code` is one of `PlaifulErrorCode`: `network`, `timeout`, `not_configured`, `unauthorized` (401),
   `forbidden` (403; `Error.IsNotApproved` for `not_approved`, show the access screen), `not_found`, `conflict` (409),
-  `throttled` (429), `server` (5xx), `invalid_response`, `bad_request`, `cancelled`.
+  `insufficient` (402, the wallet), `throttled` (429), `server` (5xx), `invalid_response`, `bad_request`, `cancelled`.
+  `Error.ServerCode` is the server's own code and `Error.Details` its error body.
 - A programming error throws from the awaited call: a null argument, an agent name that isn't bare, or using a module
   before `Plaiful.StartAsync()`.
 - Reads retry what may pass on its own (no response, 408, 429, 5xx) with backoff that honours `Retry-After`. Writes are
-  never retried automatically. A `401` refreshes the player's token once and retries once.
+  never retried automatically, except the ones the server records once (wallet claims, spends and reports, a THESPIS
+  memory reset). A `401` refreshes the player's token once and retries once.
 - Calls complete on Unity's main thread, so code that awaits on the main thread continues there.
 
 ### Records
@@ -234,6 +249,53 @@ with `bad_request` and server code `invalid_request`: nothing is sent.
   (System.Net.WebSockets). In a browser the shared socket and OVID only answer listed origins (the ports in
   `game-client-integration.md` §3).
 
+### THESPIS: characters players talk to
+
+`Plaiful.Thespis` sends a player's line to one of your THESPIS characters over the live socket (the same connection
+as OVID's pushes; the first line connects it). It needs THESPIS turned on for your product, the characters authored
+(**THESPIS › Tuning Studio**, or `plaiful seed personas`), and a **verified** sign-in: the socket's handshake must
+verify the player's token, so an anonymous player can chat only where the access mode lets them in and the product's
+game Firebase project is recorded.
+
+- **A line:** `SayAsync(personaId, text, options)` returns a `ThespisTurn` at once. Subscribe to `Chunk` (append),
+  `TextReset` (clear) and `StatusChanged` (`thinking`, `generating`...), then await it. The reply's `Text` is the
+  whole reply; `Delta` is what the character changed (apply it through your own rules: your game stays the authority);
+  `State` is its mood and tension; `TaskJudgment` covers a guided task's steps (`task.MarkCovered(judgment)`, and send
+  the task again every turn). `NarrateAsync(personaId, worldEvent)` lets the character react to something that
+  happened.
+- **One line at a time:** replies aren't tagged with their character, so lines wait their turn. `turn.Cancel()` gives
+  one up; one already sent still runs on the server (and stays in the character's memory), and the next line waits for
+  its late reply (up to 30 s). No reply within 90 s is `timeout`; a dropped socket fails the line in flight
+  (`disconnected`: it may have reached the character).
+- **Refusals:** `auth_required` (an unverified socket) gets one fresh-token handshake and one more try, then fails with
+  `unauthorized`; `not_approved` fails every line (`forbidden`; show the access screen). The socket stays up for
+  pushes after a refused line.
+- **Costs:** every line runs a model call (often two). Cap a line's length (`ThespisClientOptions.MaxMessageChars`,
+  2000 by default) and the lines a session may send (`MaxLinesPerSession`); the server has no cap per game yet.
+- **New game:** `ResetMemoryAsync("vale", "orin")` makes characters forget the player (`404 thespis_not_provisioned`
+  when THESPIS isn't on for the product).
+- **On the player's machine:** with `ThespisSayOptions.LocalRelease` (a release registered for players) and a
+  `ThespisClientOptions.LocalGenerator`, the server sends the exact model request and your runtime (llama-server,
+  Ollama) writes the line; when it can't, return `LocalGenerateReply.Fail("no_model")` and the server writes it.
+
+### Wallet: balances, quest claims, spends
+
+`Plaiful.Wallet` is your product's wallet, per your MIDAS declaration's `wallet` (`plaiful midas show`). Until the
+declaration picks an option, every route answers `409` (`WalletErrors.IsWrongWalletOption`).
+
+- **`wallet: "platform"`** (Plaiful keeps balances): `GetAsync()` for the kinds and balances (show these, never your own
+  copy), `GetHistoryAsync()`, `ClaimAsync(questId, bonus: completedBonusSteps)` after the quest's resolution (the
+  server prices it exactly as its `rewards` says and pays it once; a second claim is `AlreadyClaimed`),
+  `SpendAsync("scrap", 30, "shop")` (a new idempotency key per purchase; keep a `WalletSpendRequest` to retry it with
+  the same key; `WalletErrors.IsInsufficient` when short: nothing was spent).
+- **`wallet: "game"`** (your game keeps balances): `ReportAsync(entries)` with each earn or spend
+  (`new WalletReportEntry("scrap", 40, "grant.quest")`; each gets its own key, so a batch sent twice records nothing
+  twice).
+- **Offline:** `QueueClaim(questId)` and `QueueReport(entries)` keep the call on disk and send it when they can (after
+  sign-in, on focus, or `FlushAsync()`); `QueuedClaimPaid` says when a kept claim was paid. They're kept per player and
+  only sent for that player. Spends aren't queued: a purchase needs the server's answer. A repeatable quest is paid at
+  most once per cooldown window, counted when the claim arrives.
+
 ### Analytics
 
 `Plaiful.Analytics.Track("quest_started", props)` returns at once (false when the event was dropped). Pass a
@@ -244,14 +306,14 @@ seconds or at 20 events, on focus loss and on quit, and kept through outages; `4
 (up to a minute, remembered across launches). Without an ingest URL and key analytics is off and every call is a no-op;
 `Plaiful.Analytics.StatusChanged` reports drops, acknowledgements, retries and pauses.
 
-## What's in 0.3 (U2), and what's next
+## What's in 0.4 (U3), and what's next
 
 | | |
 |---|---|
 | **In 0.1** | `Plaiful.Core` (results and errors, the config model and the client-config parser, retries, paging, the asset URL rule, the disk cache), `Plaiful.Unity` (HTTP over `UnityWebRequest`, the main-thread dispatcher, `PlaifulConfig`), `Plaiful.Content` (records, textures), **Window › Plaiful** with Validate setup, the Quickstart sample's first half |
 | **In 0.2** | `Plaiful.Auth` (play first, link Google or Apple; REST, WebGL and Firebase Unity SDK providers), `Plaiful.Player` (profile, saver, creations), `Plaiful.Analytics`, the CLI's sign-in in the window, one environment per build, Validate setup's sample read, the Quickstart's second half |
 | **In 0.3** | `Plaiful.Live` (the live socket: handshake, heartbeat, reconnect, the router as events, ack and nack, state reports; native and WebGL transports), `Plaiful.Ovid` (the session reads, `/v1/narrative` and npc-offers with the quest checks, quest start, stage and resolution, encounters, lore and the codex, votes, state reports), the Quickstart's third part |
-| **U3** | THESPIS characters and the wallet |
+| **In 0.4** | `Plaiful.Thespis` (lines to characters over the live socket: streamed replies, deltas, mood, guided tasks, cancellation, refusals, local generation; memory reset), `Plaiful.Wallet` (balances, history, quest claims, spends, reports; the offline outbox), the Quickstart's fourth part |
 | **U4** | The WebGL socket tested in a browser, the conformance suite in CI on all three Unity versions, `plaiful init` for Unity repos |
 
 ## Develop
@@ -263,8 +325,9 @@ dotnet test "Tests~/Core.Tests"     # Plaiful.Core, built as .NET Standard 2.1 w
 dotnet build "Tests~/Core.Build"    # the same, warnings as errors
 ```
 
-The live socket's protocol (`LiveSession`), its router and backoff, and OVID's request building, checks and REST
-client are in `Plaiful.Core`, so `dotnet test` covers them; one test runs the native transport against a local
+The live socket's protocol (`LiveSession`), its router and backoff, OVID's request building, checks and REST client,
+THESPIS's chat (`ThespisChat`: the turn queue, streaming, refusals, local generation) and the wallet's requests and
+outbox are in `Plaiful.Core`, so `dotnet test` covers them; one test runs the native transport against a local
 WebSocket server.
 
 Unity tests: add the package to a project by path (`"com.plaiful.sdk": "file:<path to this repo>"`), add

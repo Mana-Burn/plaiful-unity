@@ -65,6 +65,12 @@ namespace PlaifulSdk
 
         /// <summary>OVID's settings (<see cref="Plaiful.Ovid"/>): timeouts, the atoms the game plays, telemetry.</summary>
         public OvidClientOptions Ovid { get; set; }
+
+        /// <summary>THESPIS's settings (<see cref="Plaiful.Thespis"/>): timeouts, the game's line caps, local generation.</summary>
+        public ThespisClientOptions Thespis { get; set; }
+
+        /// <summary>The wallet's settings (<see cref="Plaiful.Wallet"/>): the outbox's store and size, auto-flush.</summary>
+        public WalletClientOptions Wallet { get; set; }
     }
 
     /// <summary>
@@ -77,6 +83,8 @@ namespace PlaifulSdk
     /// Plaiful.Live.EncounterPushed += push => ShowEncounter(push);   // interstitials over the live socket
     /// await Plaiful.Live.ConnectAsync();
     /// Plaiful.Analytics.Track("level_started", new Dictionary&lt;string, object&gt; { ["level"] = 3 });
+    /// var reply = await Plaiful.Thespis.SayAsync("vale", "Status?");  // a THESPIS character, streamed over the live socket
+    /// var paid = await Plaiful.Wallet.ClaimAsync(questId);            // the wallet pays a completed quest, once
     /// await Plaiful.Auth.LinkGoogleAsync();               // later, from a button: same uid, progress kept
     /// </code>
     /// Calls never throw for network, configuration or sign-in failures: check each result's <c>Ok</c>. Using a
@@ -92,6 +100,8 @@ namespace PlaifulSdk
         private static AnalyticsClient _analytics;
         private static LiveClient _live;
         private static OvidClient _ovid;
+        private static ThespisClient _thespis;
+        private static WalletClient _wallet;
         private static ITokenProvider _tokens;
         private static bool _tokensAreSdk;
 
@@ -136,13 +146,21 @@ namespace PlaifulSdk
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
         public static AnalyticsClient Analytics => Require(_analytics);
 
-        /// <summary>The live socket: interstitial encounters (and later THESPIS chat) for the signed-in player.</summary>
+        /// <summary>The live socket: interstitial encounters and THESPIS chat for the signed-in player.</summary>
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
         public static LiveClient Live => Require(_live);
 
         /// <summary>OVID's quests, encounters and lore for the signed-in player.</summary>
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
         public static OvidClient Ovid => Require(_ovid);
+
+        /// <summary>The game's THESPIS characters, over the live socket.</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static ThespisClient Thespis => Require(_thespis);
+
+        /// <summary>The game's wallet (balances, quest claims, spends; or the game's reports), per its MIDAS declaration.</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static WalletClient Wallet => Require(_wallet);
 
         /// <summary>The game's records, from the product's own gateway.</summary>
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
@@ -214,15 +232,22 @@ namespace PlaifulSdk
             _analytics = new AnalyticsClient(settings, environment, http, options.Analytics);
             _live = new LiveClient(settings, () => _tokens, options.Live);
             _ovid = new OvidClient(new OvidRestClient(api, settings.ovidApiUrl, settings.productId, () => _tokens?.Uid, options.Ovid), _live);
+            _thespis = new ThespisClient(_live, new ThespisRestClient(api, settings.apiBaseUrl), options.Thespis);
+            var walletOptions = options.Wallet ?? new WalletClientOptions();
+            if (walletOptions.OutboxStore == null) walletOptions.OutboxStore = WalletOutboxFile(environment, settings.productId);
+            _wallet = new WalletClient(api, settings, () => _tokens?.Uid, walletOptions);
             auth.UserChanged += user =>
             {
                 _analytics?.SetUser(user?.Uid);
                 _live?.OnUserChanged(user?.Uid);
+                _thespis?.OnUserChanged(user?.Uid);
+                _wallet?.OnUserChanged(user?.Uid);
             };
             auth.SignedIn += user =>
             {
                 _analytics?.SetUser(user?.Uid);
                 _live?.OnUserChanged(user?.Uid);
+                _wallet?.OnUserChanged(user?.Uid);
             };
             Config = config;
             Environment = environment;
@@ -274,6 +299,8 @@ namespace PlaifulSdk
                 if (!live.Ok) PlaifulLog.Warning("The live socket didn't connect at start: " + live.Error.Message);
             }
 
+            _wallet.FlushSoon(); // claims and reports kept from an offline session
+
             return PlaifulResult<EnvironmentConfig>.Success(settings.Clone(), 0);
         }
 
@@ -285,6 +312,10 @@ namespace PlaifulSdk
         {
             _assets?.Cache?.Flush();
             _analytics?.Stop();
+            _thespis?.Dispose();
+            _thespis = null;
+            _wallet?.Dispose();
+            _wallet = null;
             _live?.Dispose();
             _live = null;
             _ovid = null;
@@ -303,6 +334,20 @@ namespace PlaifulSdk
             Config = null;
             Settings = new EnvironmentConfig();
             IsStarted = false;
+        }
+
+        private static IWalletOutboxStore WalletOutboxFile(PlaifulEnvironment environment, string product)
+        {
+            var name = environment.ToId() + "-" + (string.IsNullOrEmpty(product) ? "none" : product) + ".json";
+            try
+            {
+                return new FileWalletOutboxStore(Path.Combine(Application.persistentDataPath, "Plaiful", "Wallet", name));
+            }
+            catch (ArgumentException e)
+            {
+                PlaifulLog.Warning("The wallet outbox is kept in memory only: " + e.Message);
+                return new MemoryWalletOutboxStore();
+            }
         }
 
         private static T Require<T>(T module)

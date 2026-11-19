@@ -24,6 +24,9 @@ namespace PlaifulSdk
 
         /// <summary>A chat line to a character (THESPIS).</summary>
         public const string SendMessage = "sendMessage";
+
+        /// <summary>The reply a game wrote on the player's machine for a <c>localGenerate</c> request (or <c>failed</c>).</summary>
+        public const string LocalGenerateResult = "localGenerateResult";
     }
 
     /// <summary>The <c>type</c> of the frames the server sends a game client.</summary>
@@ -55,6 +58,27 @@ namespace PlaifulSdk
 
         /// <summary>A server error for one message.</summary>
         public const string Error = "error";
+
+        /// <summary>A chat reply's progress (<c>thinking</c>, <c>searching</c>, <c>generating</c>) and a line to show.</summary>
+        public const string Status = "status";
+
+        /// <summary>A piece of a chat reply's text.</summary>
+        public const string Chunk = "chunk";
+
+        /// <summary>The chat reply is done: <c>fullResponse</c>, and for THESPIS <c>delta</c>, <c>thespisState</c>, <c>taskJudgment</c>.</summary>
+        public const string Complete = "complete";
+
+        /// <summary>The text streamed so far is withdrawn (the server is starting the reply again).</summary>
+        public const string StreamReset = "stream_reset";
+
+        /// <summary>A world-state delta outside <c>complete</c>.</summary>
+        public const string StateDelta = "state_delta";
+
+        /// <summary>THESPIS asks the game to write the reply on the player's machine (a <c>generation: "local"</c> line).</summary>
+        public const string LocalGenerate = "localGenerate";
+
+        /// <summary>The server dropped a local turn the game couldn't write; the line goes again without <c>generation</c>.</summary>
+        public const string LocalDeclined = "localDeclined";
     }
 
     /// <summary>The <c>error</c> values of <c>auth_failed</c> and <c>auth_error</c> frames.</summary>
@@ -77,6 +101,12 @@ namespace PlaifulSdk
 
         /// <summary>Chat to an engine a game may not reach.</summary>
         public const string EngineNotAllowed = "engine_not_allowed";
+
+        /// <summary>A game sent <c>personaOverride</c> (the CMS Tuning Studio's alone).</summary>
+        public const string PersonaOverrideNotAllowed = "persona_override_not_allowed";
+
+        /// <summary>A <c>situationOverride</c> over 32 KB.</summary>
+        public const string SituationOverrideTooLarge = "situation_override_too_large";
 
         /// <summary>True for the errors a fresh token may cure (one refresh, one more handshake).</summary>
         public static bool IsTokenProblem(string error)

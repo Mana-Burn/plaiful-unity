@@ -1,4 +1,5 @@
 using System;
+using Newtonsoft.Json.Linq;
 
 namespace PlaifulSdk
 {
@@ -34,6 +35,9 @@ namespace PlaifulSdk
         /// <summary><c>409</c>: a version conflict. Reload; don't overwrite.</summary>
         public const string Conflict = "conflict";
 
+        /// <summary><c>402</c>: the player's balance is short (the wallet's <c>insufficient</c>). Nothing was spent.</summary>
+        public const string Insufficient = "insufficient";
+
         /// <summary><c>429</c> after the retries the policy allows. Back off.</summary>
         public const string Throttled = "throttled";
 
@@ -61,11 +65,23 @@ namespace PlaifulSdk
         /// <param name="serverCode">The server's own error code (for example <c>not_approved</c>), when it sent one.</param>
         /// <param name="message">A readable explanation.</param>
         public PlaifulError(string code, int status, string serverCode, string message)
+            : this(code, status, serverCode, message, null)
+        {
+        }
+
+        /// <summary>Creates an error with the server's error body.</summary>
+        /// <param name="code">One of the <see cref="PlaifulErrorCode"/> constants.</param>
+        /// <param name="status">The HTTP status, or 0 when no response was received.</param>
+        /// <param name="serverCode">The server's own error code, when it sent one.</param>
+        /// <param name="message">A readable explanation.</param>
+        /// <param name="details">The server's error body as JSON (for example the wallet's <c>problems</c>), or null.</param>
+        public PlaifulError(string code, int status, string serverCode, string message, JObject details)
         {
             Code = code ?? throw new ArgumentNullException(nameof(code));
             Status = status;
             ServerCode = string.IsNullOrEmpty(serverCode) ? null : serverCode;
             Message = string.IsNullOrEmpty(message) ? DefaultMessage(code, status) : message;
+            Details = details;
         }
 
         /// <summary>One of the <see cref="PlaifulErrorCode"/> constants.</summary>
@@ -79,6 +95,9 @@ namespace PlaifulSdk
 
         /// <summary>A readable explanation, suitable for logs and developer-facing messages.</summary>
         public string Message { get; }
+
+        /// <summary>The server's error body when it was a JSON object (extra fields such as <c>problems</c>), or null.</summary>
+        public JObject Details { get; }
 
         /// <summary>True for <c>403 not_approved</c>: the account isn't on the product's access list.</summary>
         public bool IsNotApproved => Code == PlaifulErrorCode.Forbidden && ServerCode == NotApprovedServerCode;
@@ -94,11 +113,18 @@ namespace PlaifulSdk
             return new PlaifulError(CodeForStatus(status), status, serverCode, message);
         }
 
+        /// <summary>Maps an HTTP status, the server's code and its error body to an error.</summary>
+        public static PlaifulError FromStatus(int status, string serverCode, string message, JObject details)
+        {
+            return new PlaifulError(CodeForStatus(status), status, serverCode, message, details);
+        }
+
         /// <summary>The <see cref="PlaifulErrorCode"/> for an HTTP status.</summary>
         public static string CodeForStatus(int status)
         {
             if (status <= 0) return PlaifulErrorCode.Network;
             if (status == 401) return PlaifulErrorCode.Unauthorized;
+            if (status == 402) return PlaifulErrorCode.Insufficient;
             if (status == 403) return PlaifulErrorCode.Forbidden;
             if (status == 404) return PlaifulErrorCode.NotFound;
             if (status == 408) return PlaifulErrorCode.Timeout;

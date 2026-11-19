@@ -63,10 +63,15 @@ namespace PlaifulSdk
         /// <summary>True for <c>not_approved</c>: show the access screen; don't retry unchanged.</summary>
         public bool IsNotApproved => Error == LiveAuthErrors.NotApproved;
 
-        /// <summary>The same failure as a <see cref="PlaifulError"/> (<c>forbidden</c> for access, <c>unauthorized</c> for a token problem).</summary>
+        /// <summary>
+        /// The same failure as a <see cref="PlaifulError"/> (<c>forbidden</c> for access, <c>unauthorized</c> for a token
+        /// problem, <c>bad_request</c> for a chat line the server refused as built).
+        /// </summary>
         public PlaifulError ToError()
         {
-            var code = LiveAuthErrors.IsTokenProblem(Error) ? PlaifulErrorCode.Unauthorized : PlaifulErrorCode.Forbidden;
+            var code = LiveAuthErrors.IsTokenProblem(Error) ? PlaifulErrorCode.Unauthorized
+                : Error == LiveAuthErrors.SituationOverrideTooLarge || Error == LiveAuthErrors.PersonaOverrideNotAllowed ? PlaifulErrorCode.BadRequest
+                : PlaifulErrorCode.Forbidden;
             string message;
             switch (Error)
             {
@@ -83,7 +88,16 @@ namespace PlaifulSdk
                     message = "The product is gated but has no Firebase project recorded in this environment: run Set Firebase on the product in DevOps > Deployment, or ask Plaiful to record it.";
                     break;
                 case LiveAuthErrors.AuthRequired:
-                    message = "The live socket needs a verified handshake first.";
+                    message = "Chat needs a verified sign-in, and the socket's handshake didn't verify the player's token (a fresh token didn't help: the product may have no game Firebase project recorded in this environment).";
+                    break;
+                case LiveAuthErrors.EngineNotAllowed:
+                    message = "A game may chat with THESPIS only (engineId thespis).";
+                    break;
+                case LiveAuthErrors.PersonaOverrideNotAllowed:
+                    message = "A game can't send personaOverride: it's the CMS Tuning Studio's.";
+                    break;
+                case LiveAuthErrors.SituationOverrideTooLarge:
+                    message = "The situationOverride is over 32 KB.";
                     break;
                 default:
                     message = "The live socket refused the player (" + (Error ?? "no reason") + ").";

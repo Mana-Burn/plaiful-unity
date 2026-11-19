@@ -1,0 +1,20 @@
+{
+    "name": "Plaiful.Thespis",
+    "rootNamespace": "PlaifulSdk",
+    "references": [
+        "Plaiful.Core",
+        "Plaiful.Unity",
+        "Plaiful.Live"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "Newtonsoft.Json.dll"
+    ],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

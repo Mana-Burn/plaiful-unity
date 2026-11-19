@@ -9,7 +9,9 @@
         "Plaiful.Player",
         "Plaiful.Analytics",
         "Plaiful.Live",
-        "Plaiful.Ovid"
+        "Plaiful.Ovid",
+        "Plaiful.Thespis",
+        "Plaiful.Wallet"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

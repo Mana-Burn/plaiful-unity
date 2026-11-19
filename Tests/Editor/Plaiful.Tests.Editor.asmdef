@@ -11,6 +11,8 @@
         "Plaiful.Analytics",
         "Plaiful.Live",
         "Plaiful.Ovid",
+        "Plaiful.Thespis",
+        "Plaiful.Wallet",
         "Plaiful.Editor",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

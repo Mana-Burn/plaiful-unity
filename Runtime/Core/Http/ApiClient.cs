@@ -218,10 +218,12 @@ namespace PlaifulSdk
         {
             string serverCode = null;
             string message = null;
+            JObject details = null;
             try
             {
                 if (JToken.Parse(response.Text) is JObject o)
                 {
+                    details = o;
                     if (o["code"] is JValue c && c.Type == JTokenType.String) serverCode = (string)c;
                     var error = o["error"];
                     if (error is JObject eo)
@@ -246,7 +248,7 @@ namespace PlaifulSdk
             }
 
             if (message == null) message = "The server answered " + response.Status + (serverCode != null ? " (" + serverCode + ")." : ".");
-            return PlaifulError.FromStatus(response.Status, serverCode, message);
+            return PlaifulError.FromStatus(response.Status, serverCode, message, details);
         }
 
         private DateTimeOffset Now()
