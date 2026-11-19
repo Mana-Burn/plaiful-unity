@@ -8,7 +8,9 @@
         "Plaiful",
         "Plaiful.Auth",
         "Plaiful.Player",
-        "Plaiful.Analytics"
+        "Plaiful.Analytics",
+        "Plaiful.Live",
+        "Plaiful.Ovid"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

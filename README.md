@@ -2,7 +2,8 @@
 
 Connects a Unity game to its Plaiful product: the product's settings for every environment, the player's sign-in
 (play first as an anonymous player, link Google or Apple later), their profile and creations, analytics, the
-product's records from its own gateway, and their art from its CDN. **Window › Plaiful** signs you in, writes the
+product's records from its own gateway, their art from its CDN, OVID's quests, encounters and lore, and the live
+socket that pushes interstitial encounters. **Window › Plaiful** signs you in, writes the
 settings and checks the setup.
 
 Unity 2021.3 (from 2021.3.45f2), 2022.3 LTS and Unity 6. Apache-2.0.
@@ -79,9 +80,27 @@ public class Crew : MonoBehaviour
 }
 ```
 
-The **Quickstart** sample (**Package Manager › Plaiful SDK › Samples › Import**) does both: `QuickstartContent`
+### 4. Play a quest, and take an interstitial
+
+```csharp
+Plaiful.Live.EncounterPushed += push => journal.Add(push.Encounter);   // acknowledged (ackPush) already
+await Plaiful.Live.ConnectAsync();
+
+var now = await Plaiful.Ovid.GetNarrativeAsync(new NarrativeRequest { TemporalContext = new TemporalContext(1, 1, 1) });
+var quest = now.Value.Quests[0];                                         // a graph: quest.EntryNode, node.Goto, ...
+await Plaiful.Ovid.StartQuestAsync(quest.QuestId);
+Plaiful.Live.ReportState(GameStates.Traveling, quest.QuestId);           // OVID checks for pushes on each report
+await Plaiful.Ovid.ReportStageAsync(new StageReport(quest.QuestId, QuestStages.Arrival));
+await Plaiful.Ovid.ResolveQuestAsync(quest.QuestId, QuestResults.Success);
+
+// Later, when the pushed encounter has been played:
+await Plaiful.Ovid.ResolveInterstitialAsync(push, QuestResults.Success);  // what closes it
+```
+
+The **Quickstart** sample (**Package Manager › Plaiful SDK › Samples › Import**) does all of it: `QuickstartContent`
 lists records and shows an image; `QuickstartPlayer` saves and reloads a profile, sends events and has a **Link
-Google account** button.
+Google account** button; `QuickstartLive` connects the live socket, plays one quest's graph node by node and shows a
+pushed interstitial with buttons that close it.
 
 ### How calls behave
 
@@ -162,6 +181,59 @@ it until the access mode is opened**). Show an access screen; don't retry or mak
 `Plaiful.Player.Creations("designs")` lists, gets, creates, replaces (with `expected_version`) and deletes the
 player's private creations in a collection the product has enabled.
 
+### OVID: quests, encounters and lore
+
+`Plaiful.Ovid` talks to OVID's REST API (`ovidApiUrl`) with the player's Firebase ID token. Every body names the
+config's `productId` and the player's **uid** as `player_id` (never an email); the gateway refuses another
+(`403 product_mismatch` / `player_mismatch`). A bare `403` (a rejected token) refreshes the token once and retries
+once.
+
+- **Session start:** `GetPlayerAsync()` (`/ovid/player/{uid}`), `GetMapAsync("SETTLEMENT", 500)` (`/game/ovid/map`;
+  the limit counts every row, so set it above your place count), `GetPublicAsync("missions")` (no sign-in).
+- **What's on offer:** `GetNarrativeAsync(request)` (`/v1/narrative`: entering a settlement, after each resolution)
+  and `GetNpcOffersAsync(request)` (`/v1/npc-offers`). `NarrativeContextBuilder` builds the request from your game's
+  clock, quest log, tags and level. These reads are retried on `503` and the like (they're safe to repeat).
+- **Checks before you see a quest:** each must have the server's id, be your product's, and have something to play (a
+  graph whose `entry` exists, or `stages`). Set `PlaifulStartOptions.Ovid.Validation.PlayableAtoms` to your
+  declaration's `atoms.allowed` and a quest using any other atom is dropped too. Dropped quests are in
+  `response.Rejected` with the reason, and logged.
+- **Playing the graph:** `quest.EntryNode`, `quest.GetNode(id)`; each `QuestNode` has its atom (`Type`), `Goto`,
+  `Exits` (branch), `Dialogue` (`DialogueTree`), `GiftItem`, `Optional`, and every atom's own fields in `Raw`.
+  `node.StageType` is the stage word to report (`ask`, `explore`, `encounter`, `return`; none for `branch`).
+  `quest.RewardAmounts()` is the quest's price per reward kind: grant it in your game.
+- **Progress (never retried by themselves):** `StartQuestAsync`, `ReportStageAsync(new StageReport(id, stage, index,
+  objectiveSatisfied))` (only the five stage words are accepted), `ResolveQuestAsync(id, success|fail|abandoned)` for
+  every quest that ends, `ResolveEncounterAsync`, `DiscoverLoreAsync` (catalog ids), `VoteAsync` (1 to 5),
+  `ReportWorldStateAsync` (`/v1/state-report`).
+- **Lore:** `GetCodexAsync()`, `GetWorldCodexAsync()`, `GetEligibleLoreAsync(region, limit, npc)`.
+
+A value the server would refuse (an unknown `request_type`, a stage word that isn't one, a rating of 7) fails locally
+with `bad_request` and server code `invalid_request`: nothing is sent.
+
+### Live socket and interstitials
+
+`Plaiful.Live` is one connection per session to `{prismWsUrl}?playerId={uid}&clientType=game`. Call
+`ConnectAsync()` after sign-in (or set `PlaifulStartOptions.Live.ConnectOnStart`).
+
+- **Handshake:** `authenticate` with the product, the uid and the player's real ID token. `invalid_token` or
+  `auth_token_required` refreshes the token once and authenticates again; `not_approved` (show the access screen) and
+  `access_not_configured` (a setup error) stop it: the state is `Refused`, `AuthFailed` says why, and it isn't
+  retried.
+- **Keeping it up:** a `ping` every 300 s; no `pong` within 30 s, or the socket closing, reconnects with backoff (1 s
+  doubling to 30 s), authenticates again and re-sends the last `reportState`. Regaining focus pings at once.
+- **State:** `ReportState(GameStates.Traveling, activeQuestIds)` on every game-state change. OVID checks for pushes
+  on each report, and only when the active quests aren't empty; the phases are in `ovid-client.md` §3.7.
+- **Pushes:** `EncounterPushed` gets an `EncounterPush` whose `Encounter` is a quest graph. The SDK sends `ackPush`
+  (with `questId`) before raising it, raises each encounter once per session, and answers an unreadable push with
+  `nackPush`. Call `NackPush(push, reason)` for one you can't play. Close a played one with
+  `Plaiful.Ovid.ResolveInterstitialAsync(push, result)`: until then it comes again on the next connection.
+- **Events** (on the main thread): `StateChanged`, `Connected`, `Disconnected`, `AuthFailed`, `EncounterPushed`,
+  `PushRejected`, `QuestUpdated`, `WorldEvent`, `ArchetypeUpdated` (the server doesn't send the last three today),
+  `Error`, and `MessageReceived` for every frame. `Send(JObject)` sends any frame with the product and player added.
+- **WebGL** uses the browser's WebSocket through `PlaifulWebSocket.jslib`; everywhere else `ClientWebSocketTransport`
+  (System.Net.WebSockets). In a browser the shared socket and OVID only answer listed origins (the ports in
+  `game-client-integration.md` §3).
+
 ### Analytics
 
 `Plaiful.Analytics.Track("quest_started", props)` returns at once (false when the event was dropped). Pass a
@@ -172,15 +244,15 @@ seconds or at 20 events, on focus loss and on quit, and kept through outages; `4
 (up to a minute, remembered across launches). Without an ingest URL and key analytics is off and every call is a no-op;
 `Plaiful.Analytics.StatusChanged` reports drops, acknowledgements, retries and pauses.
 
-## What's in 0.2 (U1), and what's next
+## What's in 0.3 (U2), and what's next
 
 | | |
 |---|---|
 | **In 0.1** | `Plaiful.Core` (results and errors, the config model and the client-config parser, retries, paging, the asset URL rule, the disk cache), `Plaiful.Unity` (HTTP over `UnityWebRequest`, the main-thread dispatcher, `PlaifulConfig`), `Plaiful.Content` (records, textures), **Window › Plaiful** with Validate setup, the Quickstart sample's first half |
 | **In 0.2** | `Plaiful.Auth` (play first, link Google or Apple; REST, WebGL and Firebase Unity SDK providers), `Plaiful.Player` (profile, saver, creations), `Plaiful.Analytics`, the CLI's sign-in in the window, one environment per build, Validate setup's sample read, the Quickstart's second half |
-| **U2** | The live socket and OVID (quests, encounters, interstitials) |
+| **In 0.3** | `Plaiful.Live` (the live socket: handshake, heartbeat, reconnect, the router as events, ack and nack, state reports; native and WebGL transports), `Plaiful.Ovid` (the session reads, `/v1/narrative` and npc-offers with the quest checks, quest start, stage and resolution, encounters, lore and the codex, votes, state reports), the Quickstart's third part |
 | **U3** | THESPIS characters and the wallet |
-| **U4** | WebGL socket, the conformance suite in CI on all three Unity versions, `plaiful init` for Unity repos |
+| **U4** | The WebGL socket tested in a browser, the conformance suite in CI on all three Unity versions, `plaiful init` for Unity repos |
 
 ## Develop
 
@@ -188,7 +260,12 @@ The package is at the repo root. `Tests~/` is ignored by Unity:
 
 ```
 dotnet test "Tests~/Core.Tests"     # Plaiful.Core, built as .NET Standard 2.1 with C# 9 (Unity 2021.3's limits)
+dotnet build "Tests~/Core.Build"    # the same, warnings as errors
 ```
+
+The live socket's protocol (`LiveSession`), its router and backoff, and OVID's request building, checks and REST
+client are in `Plaiful.Core`, so `dotnet test` covers them; one test runs the native transport against a local
+WebSocket server.
 
 Unity tests: add the package to a project by path (`"com.plaiful.sdk": "file:<path to this repo>"`), add
 `"testables": ["com.plaiful.sdk"]` to its `manifest.json`, and run the EditMode tests in the Test Runner.

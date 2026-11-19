@@ -9,6 +9,8 @@
         "Plaiful.Auth",
         "Plaiful.Player",
         "Plaiful.Analytics",
+        "Plaiful.Live",
+        "Plaiful.Ovid",
         "Plaiful.Editor",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

@@ -59,6 +59,12 @@ namespace PlaifulSdk
 
         /// <summary>Paging for <see cref="Plaiful.Content"/>.</summary>
         public ContentReaderOptions Content { get; set; }
+
+        /// <summary>The live socket's settings (<see cref="Plaiful.Live"/>); <c>ConnectOnStart</c> connects it at start.</summary>
+        public LiveClientOptions Live { get; set; }
+
+        /// <summary>OVID's settings (<see cref="Plaiful.Ovid"/>): timeouts, the atoms the game plays, telemetry.</summary>
+        public OvidClientOptions Ovid { get; set; }
     }
 
     /// <summary>
@@ -67,6 +73,9 @@ namespace PlaifulSdk
     /// await Plaiful.StartAsync();                         // config, environment, and an anonymous player (play first)
     /// var profile = await Plaiful.Player.LoadOrCreateAsync();
     /// var crew = await Plaiful.Content.ListAsync("crew-portraits");
+    /// var today = await Plaiful.Ovid.GetNarrativeAsync(request);     // quests, encounters and lore for this player
+    /// Plaiful.Live.EncounterPushed += push => ShowEncounter(push);   // interstitials over the live socket
+    /// await Plaiful.Live.ConnectAsync();
     /// Plaiful.Analytics.Track("level_started", new Dictionary&lt;string, object&gt; { ["level"] = 3 });
     /// await Plaiful.Auth.LinkGoogleAsync();               // later, from a button: same uid, progress kept
     /// </code>
@@ -81,6 +90,8 @@ namespace PlaifulSdk
         private static PlaifulAuth _auth;
         private static PlayerClient _player;
         private static AnalyticsClient _analytics;
+        private static LiveClient _live;
+        private static OvidClient _ovid;
         private static ITokenProvider _tokens;
         private static bool _tokensAreSdk;
 
@@ -124,6 +135,14 @@ namespace PlaifulSdk
         /// <summary>Game events to the product's analytics (a no-op without an ingest URL and key).</summary>
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
         public static AnalyticsClient Analytics => Require(_analytics);
+
+        /// <summary>The live socket: interstitial encounters (and later THESPIS chat) for the signed-in player.</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static LiveClient Live => Require(_live);
+
+        /// <summary>OVID's quests, encounters and lore for the signed-in player.</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static OvidClient Ovid => Require(_ovid);
 
         /// <summary>The game's records, from the product's own gateway.</summary>
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
@@ -193,8 +212,18 @@ namespace PlaifulSdk
             _assets = new AssetsClient(http, settings.assetCdnUrl, cache);
             _player = new PlayerClient(api, settings, () => _tokens?.Uid);
             _analytics = new AnalyticsClient(settings, environment, http, options.Analytics);
-            auth.UserChanged += user => _analytics?.SetUser(user?.Uid);
-            auth.SignedIn += user => _analytics?.SetUser(user?.Uid);
+            _live = new LiveClient(settings, () => _tokens, options.Live);
+            _ovid = new OvidClient(new OvidRestClient(api, settings.ovidApiUrl, settings.productId, () => _tokens?.Uid, options.Ovid), _live);
+            auth.UserChanged += user =>
+            {
+                _analytics?.SetUser(user?.Uid);
+                _live?.OnUserChanged(user?.Uid);
+            };
+            auth.SignedIn += user =>
+            {
+                _analytics?.SetUser(user?.Uid);
+                _live?.OnUserChanged(user?.Uid);
+            };
             Config = config;
             Environment = environment;
             Settings = settings;
@@ -236,18 +265,29 @@ namespace PlaifulSdk
             }
 
             PlaifulLog.Info("Started for " + settings.productId + " (" + environment.ToId() + "), gateway " + settings.apiBaseUrl +
-                            (_analytics.Enabled ? ", analytics on" : ", analytics off (" + string.Join(", ", _analytics.Missing) + ")") + ".");
+                            (_analytics.Enabled ? ", analytics on" : ", analytics off (" + string.Join(", ", _analytics.Missing) + ")") +
+                            (settings.ovidApiUrl != null ? ", OVID on" : ", no OVID here") +
+                            (settings.prismWsUrl != null ? ", live socket available" : ", no live socket here") + ".");
+            if (options.Live != null && options.Live.ConnectOnStart && _tokens?.Uid != null)
+            {
+                var live = await _live.ConnectAsync();
+                if (!live.Ok) PlaifulLog.Warning("The live socket didn't connect at start: " + live.Error.Message);
+            }
+
             return PlaifulResult<EnvironmentConfig>.Success(settings.Clone(), 0);
         }
 
         /// <summary>
-        /// Stops the SDK: saves the asset cache's index and writes queued analytics events to disk.
+        /// Stops the SDK: closes the live socket, saves the asset cache's index and writes queued analytics events to disk.
         /// <see cref="StartAsync"/> may be called again. The player stays saved on the device.
         /// </summary>
         public static void Shutdown()
         {
             _assets?.Cache?.Flush();
             _analytics?.Stop();
+            _live?.Dispose();
+            _live = null;
+            _ovid = null;
             _api = null;
             _content = null;
             _assets = null;
@@ -285,6 +325,7 @@ namespace PlaifulSdk
 
         private static void OnQuitting()
         {
+            _live?.Disconnect();
             _assets?.Cache?.Flush();
         }
     }

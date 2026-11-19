@@ -1,16 +1,18 @@
 {
   "name": "com.plaiful.sdk",
   "displayName": "Plaiful SDK",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "unity": "2021.3",
   "unityRelease": "45f2",
-  "description": "Connects a Unity game to its Plaiful product: the client configuration per environment, play-first player sign-in (anonymous, then Google or Apple linked to the same account), the player profile and creations, analytics, records from the product's own gateway and art from its CDN. Includes Window > Plaiful to sign in, pick the game, validate the setup and keep each build to its own environment.",
+  "description": "Connects a Unity game to its Plaiful product: the client configuration per environment, play-first player sign-in (anonymous, then Google or Apple linked to the same account), the player profile and creations, analytics, records from the product's own gateway and art from its CDN, OVID's quests, encounters and lore, and the live socket that pushes interstitial encounters. Includes Window > Plaiful to sign in, pick the game, validate the setup and keep each build to its own environment.",
   "keywords": [
     "plaiful",
     "live-ops",
     "content",
     "auth",
     "analytics",
+    "quests",
+    "websocket",
     "sdk"
   ],
   "author": {
@@ -30,7 +32,7 @@
   "samples": [
     {
       "displayName": "Quickstart",
-      "description": "Part 1: lists one agent's records and shows an image. Part 2: an anonymous player, a profile saved and reloaded, an analytics event, and linking a Google account.",
+      "description": "Part 1: lists one agent's records and shows an image. Part 2: an anonymous player, a profile saved and reloaded, an analytics event, and linking a Google account. Part 3: the live socket, one OVID quest played node by node, and a pushed interstitial shown, acknowledged and closed.",
       "path": "Samples~/Quickstart"
     }
   ]
