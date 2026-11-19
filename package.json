@@ -1,0 +1,35 @@
+{
+  "name": "com.plaiful.sdk",
+  "displayName": "Plaiful SDK",
+  "version": "0.1.0",
+  "unity": "2021.3",
+  "unityRelease": "45f2",
+  "description": "Connects a Unity game to its Plaiful product: the product's client configuration per environment, its records from the product's own gateway, and their art from the product's CDN with an ETag disk cache. Includes Window > Plaiful to sign in, pick the game and validate the setup.",
+  "keywords": [
+    "plaiful",
+    "live-ops",
+    "content",
+    "sdk"
+  ],
+  "author": {
+    "name": "Plaiful, Inc.",
+    "url": "https://plaiful.ai"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Mana-Burn/plaiful-unity.git"
+  },
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.1",
+    "com.unity.modules.imageconversion": "1.0.0",
+    "com.unity.modules.unitywebrequest": "1.0.0"
+  },
+  "samples": [
+    {
+      "displayName": "Quickstart",
+      "description": "Starts Plaiful, lists one agent's records and shows the first record's image.",
+      "path": "Samples~/Quickstart"
+    }
+  ]
+}

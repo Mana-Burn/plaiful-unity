@@ -1,0 +1,21 @@
+{
+    "name": "Plaiful.Samples.Quickstart",
+    "rootNamespace": "PlaifulSdk.Samples",
+    "references": [
+        "Plaiful.Core",
+        "Plaiful.Unity",
+        "Plaiful.Content",
+        "Plaiful"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "Newtonsoft.Json.dll"
+    ],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

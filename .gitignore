@@ -1,0 +1,15 @@
+# The plain .NET test project (Tests~/Core.Tests): build output
+Tests~/**/bin/
+Tests~/**/obj/
+Tests~/**/TestResults/
+
+# IDEs
+.vs/
+.idea/
+*.csproj.user
+*.suo
+*.DotSettings.user
+
+# OS
+.DS_Store
+Thumbs.db
