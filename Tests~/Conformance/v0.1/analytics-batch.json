@@ -1,0 +1,119 @@
+{
+  "fixture": "analytics-batch",
+  "contract": "0.1",
+  "about": "Analytics go to the product's ingest URL with its ingest key (not the player's token), gzipped, as { environment, defaults, events }: every event has event_id, event_type and event_time_ms; device_id, user_id (the uid) and session_id are in defaults when every event shares them.",
+  "sources": [
+    "lambda/functions/analytics-ingestion/lambda_function.js (POST /{product}/events: the key, gzip, the event fields)",
+    "sibyl-client.md"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "analytics.send",
+        "environment": "dev",
+        "deviceId": "device-1",
+        "sessionId": "session-1",
+        "platform": "windows",
+        "appVersion": "1.0.0",
+        "events": [
+          {
+            "type": "level_started",
+            "properties": {
+              "level": 3
+            }
+          },
+          {
+            "type": "quest_started",
+            "properties": {
+              "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "{analyticsIngestUrl}",
+        "headers": {
+          "Authorization": "Bearer {analyticsIngestKey}",
+          "Content-Encoding": "gzip"
+        },
+        "body": {
+          "environment": "dev",
+          "defaults": {
+            "device_id": "device-1",
+            "user_id": "{uid}",
+            "session_id": "session-1",
+            "platform": "windows",
+            "app_version": "1.0.0"
+          },
+          "events": [
+            {
+              "event_id": "$any",
+              "event_type": "level_started",
+              "event_time_ms": "$any",
+              "time": "$absent",
+              "event_properties": {
+                "level": 3
+              }
+            },
+            {
+              "event_id": "$any",
+              "event_type": "quest_started",
+              "event_time_ms": "$any",
+              "event_properties": {
+                "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "accepted": 2,
+          "rejected": [],
+          "deduplicated": [],
+          "adjusted": [],
+          "product": "roadforge",
+          "environment": "dev",
+          "durability": "stored"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "statuses": "$any"
+      }
+    ]
+  }
+}

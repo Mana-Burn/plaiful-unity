@@ -1,0 +1,123 @@
+# The Plaiful Unity SDK's checks.
+#
+# - core: Plaiful.Core's unit tests and the conformance suite (dotnet test), and the Unity 2021.3 build check
+#   (.NET Standard 2.1, C# 9, warnings as errors). Needs no secrets.
+# - editmode: the EditMode tests in Unity 2021.3, 2022.3 and 6, through GameCI. They need a Unity licence in the repo's
+#   secrets: UNITY_EMAIL and UNITY_PASSWORD, and UNITY_LICENSE (the contents of a Personal licence's .ulf file) or
+#   UNITY_SERIAL (a Pro serial). Without them the Unity jobs are skipped, not failed, and the run says so.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core tests and conformance (dotnet)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: Build Plaiful.Core as Unity 2021.3 does (netstandard2.1, C# 9, warnings as errors)
+        run: dotnet build "Tests~/Core.Build" -c Release
+      - name: Unit tests and the conformance suite
+        run: dotnet test "Tests~/Core.Tests" -c Release --logger "trx;LogFileName=core.trx" --results-directory test-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-test-results
+          path: test-results
+
+  unity-licence:
+    name: Unity licence present?
+    runs-on: ubuntu-latest
+    outputs:
+      present: ${{ steps.check.outputs.present }}
+    steps:
+      - id: check
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          if { [ -n "$UNITY_LICENSE" ] || [ -n "$UNITY_SERIAL" ]; } && [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Unity tests skipped::Add UNITY_EMAIL, UNITY_PASSWORD and UNITY_LICENSE (or UNITY_SERIAL) to the repo's Actions secrets to run the EditMode tests in Unity 2021.3, 2022.3 and 6."
+          fi
+
+  editmode:
+    name: EditMode tests (Unity ${{ matrix.unity }})
+    needs: unity-licence
+    if: needs.unity-licence.outputs.present == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported: 2021.3.45f2. Each editor gets the Test Framework it ships with.
+          - unity: 2021.3.45f2
+            testFramework: 1.1.33
+          - unity: 2022.3.62f2
+            testFramework: 1.1.33
+          - unity: 6000.3.9f1
+            testFramework: 1.6.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: package
+      - name: Make a project that uses the package
+        # A throwaway project: the package by path, its tests made testable. Unity fills in ProjectSettings.
+        run: |
+          mkdir -p project/Packages project/Assets project/ProjectSettings
+          cat > project/Packages/manifest.json <<EOF
+          {
+            "dependencies": {
+              "com.plaiful.sdk": "file:../../package",
+              "com.unity.test-framework": "${{ matrix.testFramework }}",
+              "com.unity.modules.imageconversion": "1.0.0",
+              "com.unity.modules.unitywebrequest": "1.0.0",
+              "com.unity.modules.unitywebrequesttexture": "1.0.0",
+              "com.unity.modules.jsonserialize": "1.0.0"
+            },
+            "testables": ["com.plaiful.sdk"]
+          }
+          EOF
+          printf 'm_EditorVersion: %s\n' "${{ matrix.unity }}" > project/ProjectSettings/ProjectVersion.txt
+      - uses: actions/cache@v4
+        with:
+          path: project/Library
+          key: library-${{ matrix.unity }}-${{ hashFiles('package/**/*.cs', 'package/**/*.asmdef', 'package/package.json') }}
+          restore-keys: library-${{ matrix.unity }}-
+      - uses: game-ci/unity-test-runner@v4
+        id: tests
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: project
+          unityVersion: ${{ matrix.unity }}
+          testMode: editmode
+          artifactsPath: editmode-${{ matrix.unity }}
+          # Only the package's own tests (not the Test Framework's or Unity's).
+          customParameters: -assemblyNames Plaiful.Tests.Editor
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: editmode-${{ matrix.unity }}
+          path: ${{ steps.tests.outputs.artifactsPath }}

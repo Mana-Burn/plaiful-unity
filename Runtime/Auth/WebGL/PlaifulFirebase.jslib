@@ -13,7 +13,7 @@ var PlaifulFirebaseLib = {
     },
     done: function (id, ok, value) {
       var text = typeof value === 'string' ? value : JSON.stringify(value === undefined ? null : value);
-      {{{ makeDynCall('viii', 'PF.callback') }}}(id, ok ? 1 : 0, PF.str(text));
+      {{{ makeDynCall('viii') }}}(PF.callback, id, ok ? 1 : 0, PF.str(text));
     },
     fail: function (id, e) {
       PF.done(id, false, { code: (e && e.code) || 'auth/unknown', message: (e && e.message) || String(e) });

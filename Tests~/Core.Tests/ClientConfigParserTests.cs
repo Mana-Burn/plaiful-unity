@@ -179,6 +179,60 @@ The client authenticates players with this product's own Firebase project:
             Assert.Contains("firebase.webApiKey", dev.Missing());
         }
 
+        // As `plaiful init` writes it (packages/plaiful-cli/src/unity.js): dev from the partner API, staging from its CDN.
+        private const string InitFile = @"{
+  ""_note"": ""Written by `plaiful init` (and plaiful env)."",
+  ""format"": ""plaiful-client-config/1"",
+  ""product"": ""roadforge"",
+  ""written_at"": ""2026-11-19T08:00:00.000Z"",
+  ""written_by"": ""plaiful 0.18.0"",
+  ""environments"": {
+    ""dev"": {
+      ""productId"": ""roadforge"", ""environment"": ""dev"",
+      ""apiBaseUrl"": ""https://abc123.execute-api.us-west-1.amazonaws.com"", ""assetCdnUrl"": ""https://d1.cloudfront.net"",
+      ""ovidApiUrl"": ""https://ovid.example.com"", ""prismWsUrl"": ""wss://ws.example.com/dev"", ""analyticsIngestUrl"": ""https://in.example.com/roadforge/events"",
+      ""analyticsIngestKey"": ""pak_dev_abc"",
+      ""firebase"": { ""projectId"": ""roadforge-fb"", ""webApiKey"": ""AIza-test"", ""authDomain"": ""roadforge-fb.firebaseapp.com"" }
+    },
+    ""staging"": {
+      ""productId"": ""roadforge"", ""environment"": ""staging"",
+      ""apiBaseUrl"": ""https://stg.execute-api.us-west-1.amazonaws.com"", ""assetCdnUrl"": ""https://dstg.cloudfront.net"",
+      ""ovidApiUrl"": null, ""prismWsUrl"": null, ""analyticsIngestUrl"": null, ""analyticsIngestKey"": null,
+      ""firebase"": { ""projectId"": ""roadforge-fb"", ""webApiKey"": ""AIza-test"", ""authDomain"": ""roadforge-fb.firebaseapp.com"" }
+    }
+  },
+  ""missing"": { ""prod"": ""its CDN isn't known yet (the partner API serves dev only)"" }
+}";
+
+        [Fact]
+        public void Reads_the_file_plaiful_init_writes()
+        {
+            var file = ClientConfigParser.ParseConfigFile(InitFile);
+            Assert.True(file.Ok);
+            Assert.Equal("roadforge", file.ProductId);
+            Assert.Equal("plaiful 0.18.0", file.WrittenBy);
+            var dev = file.Config.Resolve(PlaifulEnvironment.Dev);
+            Assert.Equal("pak_dev_abc", dev.analyticsIngestKey);
+            Assert.Equal("wss://ws.example.com/dev", dev.prismWsUrl);
+            Assert.True(dev.IsComplete(PlaifulServices.Ovid | PlaifulServices.Live | PlaifulServices.Analytics));
+            var staging = file.Config.Resolve(PlaifulEnvironment.Staging);
+            Assert.Equal("https://dstg.cloudfront.net", staging.assetCdnUrl);
+            Assert.Null(staging.analyticsIngestKey);
+            Assert.False(file.Config.Has(PlaifulEnvironment.Prod));
+            Assert.Contains("CDN isn't known", file.MissingNotes[PlaifulEnvironment.Prod]);
+        }
+
+        [Fact]
+        public void A_file_that_isnt_one_says_why()
+        {
+            Assert.Contains("isn't JSON", ClientConfigParser.ParseConfigFile("{ nope").Problem);
+            Assert.Contains("format", ClientConfigParser.ParseConfigFile("{\"environments\":{}}").Problem);
+            Assert.False(ClientConfigParser.ParseConfigFile(null).Ok);
+            var later = ClientConfigParser.ParseConfigFile("{\"format\":\"plaiful-client-config/2\",\"product\":\"x\",\"environments\":{\"prod\":{\"apiBaseUrl\":\"https://p\"}}}");
+            Assert.True(later.Ok, "a later version of the format is read for what it shares");
+            Assert.Equal("x", later.Config.Resolve(PlaifulEnvironment.Prod).productId);
+        }
+
         [Fact]
         public void Malformed_input_yields_empty_results()
         {

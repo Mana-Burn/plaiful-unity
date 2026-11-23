@@ -260,12 +260,50 @@ namespace PlaifulSdk.Editor
                 }
             }
 
-            if (_syncLines != null)
+            if (ConfigFileImport.FileExists)
             {
-                foreach (var line in _syncLines)
+                EditorGUILayout.LabelField(ClientConfigFile.DefaultPath + " (from plaiful init) is imported whenever it changes.", EditorStyles.wordWrappedMiniLabel);
+                if (GUILayout.Button("Import " + System.IO.Path.GetFileName(ClientConfigFile.DefaultPath) + " now")) ImportCliFile();
+            }
+
+            var shown = _syncLines ?? ConfigFileImport.LastLines;
+            if (shown != null)
+            {
+                foreach (var line in shown)
                 {
                     EditorGUILayout.HelpBox(line.Environment.ToId() + ": " + line.Detail, line.Written ? MessageType.Info : MessageType.Warning);
                 }
+            }
+        }
+
+        private async void ImportCliFile()
+        {
+            var file = ClientConfigParser.ParseConfigFile(System.IO.File.ReadAllText(ClientConfigFile.DefaultPath));
+            var existing = ConfigAssets.Find()?.ProductId;
+            var replace = file.Ok && existing != null && file.ProductId != null && existing != file.ProductId;
+            if (replace && !EditorUtility.DisplayDialog("Plaiful", "The config is for " + existing + ". Replace it with " + file.ProductId + "'s?", "Replace", "Cancel"))
+            {
+                return;
+            }
+
+            _busy = "Importing " + ClientConfigFile.DefaultPath + "...";
+            Repaint();
+            try
+            {
+                _syncLines = await ConfigFileImport.ImportAsync(replace);
+                _config = ConfigAssets.Find();
+                _product = _config != null ? _config.ProductId : _product;
+                _checks = null;
+            }
+            catch (Exception e)
+            {
+                _syncLines = new List<SyncLine> { new SyncLine(PlaifulEnvironment.Dev, false, "Importing failed: " + e.Message) };
+                Debug.LogException(e);
+            }
+            finally
+            {
+                _busy = null;
+                Repaint();
             }
         }
 
@@ -313,7 +351,7 @@ namespace PlaifulSdk.Editor
 
             if (_config == null)
             {
-                EditorGUILayout.LabelField("No config yet. Write it from Plaiful, or import a client configuration file.", EditorStyles.wordWrappedLabel);
+                EditorGUILayout.LabelField("No config yet. Write it from Plaiful, import a client configuration file, or run plaiful init in the repo.", EditorStyles.wordWrappedLabel);
                 return;
             }
 

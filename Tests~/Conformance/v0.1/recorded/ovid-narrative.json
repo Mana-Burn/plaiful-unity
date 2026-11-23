@@ -1,0 +1,750 @@
+{
+ "statusCode": 200,
+ "headers": {
+  "Content-Type": "application/json",
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Player-Id",
+  "Access-Control-Allow-Methods": "GET,POST,OPTIONS"
+ },
+ "body": {
+  "response_id": "resp_y1s1w3_deadbeef",
+  "temporal_context": {
+   "year": 1,
+   "season": 1,
+   "week": 3
+  },
+  "quests": [
+   {
+    "questId": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+    "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+    "title": "text 1",
+    "summary": "text 2",
+    "objective": {
+     "type": "INVESTIGATE",
+     "target": null,
+     "count": 1,
+     "atom": "explore",
+     "description": "text 3"
+    },
+    "quest_giver": {
+     "archetype_uuid": "1c992fa8-7d89-4f7d-8710-8ee34220fa54",
+     "archetype_table": "roadforge-npc-merchant",
+     "location_ref": {
+      "source_table": "city-locations",
+      "source_uuid": "0dc4c53e-6125-4bd5-8f43-f5cc27bda902"
+     },
+     "role": "tavern"
+    },
+    "destination": {
+     "archetype_uuid": "dbe773c5-82c5-4fa3-80fa-16263d47ad5b",
+     "archetype_table": "roadforge-ruins"
+    },
+    "questType": null,
+    "difficulty": "easy",
+    "narrative_desc": "text 4",
+    "stages": [
+     {
+      "stage_order": 1,
+      "stage_type": "ask",
+      "atom_type": "dialogue",
+      "dialogue_tree": {
+       "root_node": "intro",
+       "nodes": {
+        "giver_detail": {
+         "choices": [
+          {
+           "next_node": null,
+           "text": "text 5"
+          }
+         ],
+         "speaker": "text 6",
+         "text": "text 7"
+        },
+        "intro": {
+         "choices": [
+          {
+           "next_node": null,
+           "text": "text 8"
+          },
+          {
+           "next_node": "giver_detail",
+           "text": "text 9"
+          }
+         ],
+         "speaker": "text 10",
+         "text": "text 11"
+        }
+       }
+      },
+      "npc": {
+       "archetype_uuid": "1c992fa8-7d89-4f7d-8710-8ee34220fa54",
+       "archetype_table": "roadforge-npc-merchant",
+       "location_ref": {
+        "source_table": "city-locations",
+        "source_uuid": "0dc4c53e-6125-4bd5-8f43-f5cc27bda902"
+       }
+      }
+     },
+     {
+      "stage_type": "arrival",
+      "atom_type": null,
+      "narrative_desc": "",
+      "destination": {
+       "archetype_uuid": "dbe773c5-82c5-4fa3-80fa-16263d47ad5b",
+       "archetype_table": "roadforge-ruins"
+      },
+      "stage_order": 2
+     },
+     {
+      "stage_order": 3,
+      "stage_type": "explore",
+      "atom_type": "explore",
+      "narrative_desc": "text 12",
+      "lore_desc": [
+       {
+        "item_type": "scorch",
+        "text": "text 13"
+       },
+       {
+        "item_type": "debris",
+        "text": "text 14"
+       },
+       {
+        "item_type": "tablet",
+        "text": "text 15"
+       }
+      ]
+     },
+     {
+      "stage_order": 4,
+      "stage_type": "ask",
+      "atom_type": "dialogue",
+      "dialogue_tree": {
+       "root_node": "return",
+       "nodes": {
+        "return": {
+         "choices": [
+          {
+           "next_node": "giver_reaction",
+           "text": "text 16"
+          },
+          {
+           "next_node": "giver_reaction",
+           "text": "text 17"
+          }
+         ],
+         "speaker": "text 18",
+         "text": "text 19"
+        },
+        "giver_reaction": {
+         "choices": [
+          {
+           "next_node": null,
+           "text": "text 20"
+          }
+         ],
+         "speaker": "text 21",
+         "text": "text 22"
+        }
+       }
+      },
+      "npc": {
+       "archetype_uuid": "1c992fa8-7d89-4f7d-8710-8ee34220fa54",
+       "archetype_table": "roadforge-npc-merchant",
+       "location_ref": {
+        "source_table": "city-locations",
+        "source_uuid": "0dc4c53e-6125-4bd5-8f43-f5cc27bda902"
+       }
+      }
+     },
+     {
+      "stage_order": 5,
+      "stage_type": "return",
+      "atom_type": "epilogue",
+      "narrative": "text 23"
+     }
+    ],
+    "journal": {
+     "journal_entry": "text 24",
+     "journal_success": "text 25",
+     "journal_failure": null
+    },
+    "villains": null,
+    "chainId": "main-y1s1m1",
+    "chain_info": null,
+    "series": {
+     "series_order": 2,
+     "series_total": 13,
+     "series_title": "text 26",
+     "series_id": "main-y1s1m1-opening"
+    },
+    "parentEventId": "evt-730b9c02",
+    "beats": [
+     {
+      "beat_id": "primary",
+      "description": "text 27",
+      "objective_type": "text 28",
+      "target": "",
+      "count": 1
+     }
+    ],
+    "involved_npcs": [
+     "1c992fa8-7d89-4f7d-8710-8ee34220fa54",
+     "dbe773c5-82c5-4fa3-80fa-16263d47ad5b"
+    ],
+    "locations": [
+     {
+      "type": "quest_giver",
+      "position": {
+       "x": 4191,
+       "y": 2081
+      },
+      "name": "text 29",
+      "kingdom": "text 30",
+      "biome": "plains",
+      "uuid": "0dc4c53e-6125-4bd5-8f43-f5cc27bda902"
+     },
+     {
+      "type": "destination",
+      "position": {
+       "x": 4076,
+       "y": 2165
+      },
+      "biome": "plains",
+      "kingdom": "text 31",
+      "uuid": "dbe773c5-82c5-4fa3-80fa-16263d47ad5b"
+     }
+    ],
+    "map_location": {
+     "destination_biome": {
+      "name": "text 32",
+      "environment_theme": "plains",
+      "index": 12
+     },
+     "quest_giver_biome": {
+      "name": "text 33",
+      "environment_theme": "plains",
+      "index": 12
+     },
+     "quest_giver_position": {
+      "x": 4191,
+      "y": 2081
+     },
+     "quest_giver_settlement": "text 34",
+     "destination_position": {
+      "x": 4076,
+      "y": 2165
+     },
+     "destination_kingdom": {
+      "name": "text 35",
+      "index": 2
+     },
+     "quest_giver_kingdom": {
+      "name": "text 36",
+      "index": 2
+     }
+    },
+    "completion_anchor": {
+     "mode": "specific",
+     "npc_merchant_uuid": "1c992fa8-7d89-4f7d-8710-8ee34220fa54",
+     "settlement_uuid": "0dc4c53e-6125-4bd5-8f43-f5cc27bda902"
+    },
+    "entry": "offer",
+    "nodes": {
+     "offer": {
+      "npc": {
+       "archetype_uuid": "1c992fa8-7d89-4f7d-8710-8ee34220fa54",
+       "archetype_table": "roadforge-npc-merchant",
+       "location_ref": {
+        "source_table": "city-locations",
+        "source_uuid": "0dc4c53e-6125-4bd5-8f43-f5cc27bda902"
+       }
+      },
+      "dialogue_tree": {
+       "root_node": "intro",
+       "nodes": {
+        "giver_detail": {
+         "choices": [
+          {
+           "next_node": null,
+           "text": "text 37"
+          }
+         ],
+         "speaker": "text 38",
+         "text": "text 39"
+        },
+        "intro": {
+         "choices": [
+          {
+           "next_node": null,
+           "text": "text 40"
+          },
+          {
+           "next_node": "giver_detail",
+           "text": "text 41"
+          }
+         ],
+         "speaker": "text 42",
+         "text": "text 43"
+        }
+       }
+      },
+      "goto": "travel_to_site",
+      "type": "dialogue"
+     },
+     "travel_to_site": {
+      "goto": "report_back",
+      "type": "explore",
+      "hotspots": [
+       {
+        "item_type": "scorch",
+        "text": "text 44"
+       },
+       {
+        "item_type": "debris",
+        "text": "text 45"
+       },
+       {
+        "item_type": "tablet",
+        "text": "text 46"
+       }
+      ],
+      "narrative_desc": "text 47"
+     },
+     "epilogue": {
+      "type": "epilogue",
+      "reward": {
+       "reward_type": "gold",
+       "amount": 65
+      },
+      "close": "text 48"
+     },
+     "report_back": {
+      "npc": {
+       "archetype_uuid": "1c992fa8-7d89-4f7d-8710-8ee34220fa54",
+       "archetype_table": "roadforge-npc-merchant",
+       "location_ref": {
+        "source_table": "city-locations",
+        "source_uuid": "0dc4c53e-6125-4bd5-8f43-f5cc27bda902"
+       }
+      },
+      "dialogue_tree": {
+       "root_node": "return",
+       "nodes": {
+        "return": {
+         "choices": [
+          {
+           "next_node": "giver_reaction",
+           "text": "text 49"
+          },
+          {
+           "next_node": "giver_reaction",
+           "text": "text 50"
+          }
+         ],
+         "speaker": "text 51",
+         "text": "text 52"
+        },
+        "giver_reaction": {
+         "choices": [
+          {
+           "next_node": null,
+           "text": "text 53"
+          }
+         ],
+         "speaker": "text 54",
+         "text": "text 55"
+        }
+       }
+      },
+      "goto": "epilogue",
+      "type": "dialogue"
+     }
+    },
+    "destination_type": "ruin",
+    "arrival_narrative": null,
+    "track_metadata": {
+     "year": 1,
+     "season": 1,
+     "micro": 1
+    },
+    "dependencies": {
+     "required_flags": [],
+     "year": null,
+     "season": null,
+     "week": null
+    },
+    "rewards": {
+     "gold": 34,
+     "xp": 58,
+     "items": []
+    },
+    "symbolic_rewards": [
+     {
+      "type": "currency",
+      "faction": "xp",
+      "amount": 58
+     },
+     {
+      "type": "currency",
+      "faction": "gold",
+      "amount": 34
+     }
+    ],
+    "quest_track": "main",
+    "quest_context": null,
+    "quest_intro": "text 56",
+    "questgiver_brief": "text 57",
+    "dungeon_outro": null,
+    "quest_outro": "text 58",
+    "trigger": null,
+    "outcomes": null,
+    "shop_type": "tavern"
+   },
+   {
+    "questId": "0a9c14f7-c3c7-46f0-8a41-2646148d4ad3",
+    "quest_id": "0a9c14f7-c3c7-46f0-8a41-2646148d4ad3",
+    "title": "text 59",
+    "summary": "text 60",
+    "objective": {
+     "type": "INVESTIGATE",
+     "target": null,
+     "count": 1,
+     "atom": "explore",
+     "description": "text 61"
+    },
+    "quest_giver": {
+     "archetype_uuid": "1c992fa8-7d89-4f7d-8710-8ee34220fa54",
+     "archetype_table": "roadforge-npc-merchant",
+     "location_ref": {
+      "source_table": "city-locations",
+      "source_uuid": "0dc4c53e-6125-4bd5-8f43-f5cc27bda902"
+     },
+     "role": "tavern"
+    },
+    "destination": {
+     "archetype_uuid": "06add0e7-67d4-4044-860c-38e39dcfa8f7",
+     "archetype_table": "roadforge-ruins"
+    },
+    "questType": null,
+    "difficulty": "easy",
+    "narrative_desc": "text 62",
+    "stages": [
+     {
+      "stage_order": 1,
+      "stage_type": "ask",
+      "atom_type": "dialogue",
+      "dialogue_tree": {
+       "root_node": "intro",
+       "nodes": {
+        "intro": {
+         "choices": [
+          {
+           "next_node": null,
+           "text": "text 63"
+          },
+          {
+           "next_node": "clue_detail",
+           "text": "text 64"
+          }
+         ],
+         "speaker": "text 65",
+         "text": "text 66"
+        },
+        "clue_detail": {
+         "choices": [
+          {
+           "next_node": null,
+           "text": "text 67"
+          }
+         ],
+         "speaker": "text 68",
+         "text": "text 69"
+        }
+       }
+      },
+      "npc": {
+       "archetype_uuid": "1c992fa8-7d89-4f7d-8710-8ee34220fa54",
+       "archetype_table": "roadforge-npc-merchant",
+       "location_ref": {
+        "source_table": "city-locations",
+        "source_uuid": "0dc4c53e-6125-4bd5-8f43-f5cc27bda902"
+       }
+      }
+     },
+     {
+      "stage_type": "arrival",
+      "atom_type": null,
+      "narrative_desc": "",
+      "destination": {
+       "archetype_uuid": "06add0e7-67d4-4044-860c-38e39dcfa8f7",
+       "archetype_table": "roadforge-ruins"
+      },
+      "stage_order": 2
+     },
+     {
+      "stage_order": 3,
+      "stage_type": "explore",
+      "atom_type": "explore",
+      "narrative_desc": "text 70",
+      "lore_desc": [
+       {
+        "item_type": "scorch",
+        "text": "text 71"
+       },
+       {
+        "item_type": "bones",
+        "text": "text 72"
+       },
+       {
+        "item_type": "debris",
+        "text": "text 73"
+       },
+       {
+        "item_type": "rubble",
+        "text": "text 74"
+       }
+      ]
+     },
+     {
+      "stage_order": 4,
+      "stage_type": "return",
+      "atom_type": "epilogue",
+      "narrative": "text 75"
+     }
+    ],
+    "journal": {
+     "journal_entry": "text 76",
+     "journal_success": "text 77",
+     "journal_failure": null
+    },
+    "villains": null,
+    "chainId": "main",
+    "chain_info": null,
+    "series": {
+     "series_order": 1,
+     "series_total": 5,
+     "series_title": "text 78",
+     "series_id": "series-two"
+    },
+    "parentEventId": "kingdom-north-c1-m1-event",
+    "beats": [
+     {
+      "beat_id": "primary",
+      "description": "text 79",
+      "objective_type": "text 80",
+      "target": "",
+      "count": 1
+     }
+    ],
+    "involved_npcs": [
+     "1c992fa8-7d89-4f7d-8710-8ee34220fa54",
+     "06add0e7-67d4-4044-860c-38e39dcfa8f7"
+    ],
+    "locations": [
+     {
+      "type": "quest_giver",
+      "position": {
+       "x": 4191,
+       "y": 2081
+      },
+      "name": "text 81",
+      "kingdom": "text 82",
+      "biome": "plains",
+      "uuid": "0dc4c53e-6125-4bd5-8f43-f5cc27bda902"
+     },
+     {
+      "type": "destination",
+      "position": {
+       "x": 4211,
+       "y": 1965
+      },
+      "biome": "plains",
+      "kingdom": "text 83",
+      "uuid": "06add0e7-67d4-4044-860c-38e39dcfa8f7"
+     }
+    ],
+    "map_location": {
+     "destination_biome": {
+      "name": "text 84",
+      "environment_theme": "plains",
+      "index": 12
+     },
+     "quest_giver_biome": {
+      "name": "text 85",
+      "environment_theme": "plains",
+      "index": 12
+     },
+     "quest_giver_position": {
+      "x": 4191,
+      "y": 2081
+     },
+     "quest_giver_settlement": "text 86",
+     "destination_position": {
+      "x": 4211,
+      "y": 1965
+     },
+     "destination_kingdom": {
+      "name": "text 87",
+      "index": 2
+     },
+     "quest_giver_kingdom": {
+      "name": "text 88",
+      "index": 2
+     }
+    },
+    "completion_anchor": {
+     "mode": "specific",
+     "npc_merchant_uuid": "1c992fa8-7d89-4f7d-8710-8ee34220fa54",
+     "settlement_uuid": "0dc4c53e-6125-4bd5-8f43-f5cc27bda902"
+    },
+    "entry": "offer",
+    "nodes": {
+     "offer": {
+      "npc": {
+       "archetype_uuid": "1c992fa8-7d89-4f7d-8710-8ee34220fa54",
+       "archetype_table": "roadforge-npc-merchant",
+       "location_ref": {
+        "source_table": "city-locations",
+        "source_uuid": "0dc4c53e-6125-4bd5-8f43-f5cc27bda902"
+       }
+      },
+      "dialogue_tree": {
+       "root_node": "intro",
+       "nodes": {
+        "intro": {
+         "choices": [
+          {
+           "next_node": null,
+           "text": "text 89"
+          },
+          {
+           "next_node": "clue_detail",
+           "text": "text 90"
+          }
+         ],
+         "speaker": "text 91",
+         "text": "text 92"
+        },
+        "clue_detail": {
+         "choices": [
+          {
+           "next_node": null,
+           "text": "text 93"
+          }
+         ],
+         "speaker": "text 94",
+         "text": "text 95"
+        }
+       }
+      },
+      "goto": "travel_to_ruin",
+      "type": "dialogue"
+     },
+     "epilogue": {
+      "type": "epilogue",
+      "close": "text 96"
+     },
+     "travel_to_ruin": {
+      "goto": "epilogue",
+      "type": "explore",
+      "hotspots": [
+       {
+        "item_type": "scorch",
+        "text": "text 97"
+       },
+       {
+        "item_type": "bones",
+        "text": "text 98"
+       },
+       {
+        "item_type": "debris",
+        "text": "text 99"
+       },
+       {
+        "item_type": "rubble",
+        "text": "text 100"
+       }
+      ],
+      "narrative_desc": "text 101"
+     }
+    },
+    "destination_type": "ruin",
+    "arrival_narrative": null,
+    "track_metadata": {
+     "kingdom": "north",
+     "chapter": 1
+    },
+    "dependencies": {
+     "required_flags": [],
+     "year": null,
+     "season": null,
+     "week": null
+    },
+    "rewards": {
+     "gold": 34,
+     "xp": 58,
+     "items": []
+    },
+    "symbolic_rewards": [
+     {
+      "type": "currency",
+      "faction": "xp",
+      "amount": 58
+     },
+     {
+      "type": "currency",
+      "faction": "gold",
+      "amount": 34
+     }
+    ],
+    "quest_track": "kingdom",
+    "quest_context": null,
+    "quest_intro": "text 102",
+    "questgiver_brief": "text 103",
+    "dungeon_outro": null,
+    "quest_outro": "text 104",
+    "trigger": null,
+    "outcomes": null,
+    "shop_type": "tavern"
+   }
+  ],
+  "encounters": [
+   {
+    "encounter_id": "evt-750f474e",
+    "type": "discovery",
+    "trigger_conditions": {
+     "location": null,
+     "required_flags": [],
+     "chance": 1
+    },
+    "narrative_intro": "text 105",
+    "choices": [],
+    "outcomes": [],
+    "proposed_flags": []
+   }
+  ],
+  "ambient": {
+   "gossip": [
+    "text 106"
+   ],
+   "barks": []
+  },
+  "proposed_state": [
+   {
+    "operation": "set_flag",
+    "key": "y1s1w3_content_received",
+    "value": "true"
+   }
+  ],
+  "lore": [],
+  "world_clock": {
+   "mode": "rehearsal",
+   "currentMicro": "evt-730b9c02",
+   "currentMeso": "evt-c5085eee",
+   "currentMacro": "evt-6fa42466",
+   "chapterTitle": "First Dark Mana Encounters",
+   "currentEpoch": 1
+  }
+ }
+}

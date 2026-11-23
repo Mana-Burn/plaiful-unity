@@ -1,0 +1,79 @@
+{
+  "fixture": "assets-url-rule",
+  "contract": "0.1",
+  "about": "A file's address is built from the record's uuid on the product's CDN, never from img_url: .png, then .jpg, then .webp, versioned by the record's hash. A depth variant uses _depth and depth_hash. No hash: no file yet.",
+  "sources": [
+    "docs/system/product/platform-onboarding/game-client-asset-contract.md: the URL rule, the presence rule, cache-busting"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "assets.candidates",
+        "record": {
+          "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+          "image_hash": "a1b2c3",
+          "img_url": "https://roadforge-assets-dev.s3.amazonaws.com/private.png"
+        }
+      },
+      {
+        "op": "assets.candidates",
+        "record": {
+          "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+          "image_hash": "a1b2c3",
+          "depth_hash": "d4e5f6"
+        },
+        "variant": "depth"
+      },
+      {
+        "op": "assets.candidates",
+        "record": {
+          "uuid": "8b2d4e6f-0a1c-4e3b-9d5f-7a9c1e3b5d70",
+          "render_status": "pending"
+        }
+      }
+    ]
+  },
+  "expect": {
+    "steps": [
+      {
+        "hasFile": true,
+        "urls": [
+          "{assetCdnUrl}/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11.png?v=a1b2c3",
+          "{assetCdnUrl}/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11.jpg?v=a1b2c3",
+          "{assetCdnUrl}/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11.webp?v=a1b2c3"
+        ]
+      },
+      {
+        "hasFile": true,
+        "urls": [
+          "{assetCdnUrl}/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11_depth.png?v=d4e5f6",
+          "{assetCdnUrl}/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11_depth.jpg?v=d4e5f6",
+          "{assetCdnUrl}/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11_depth.webp?v=d4e5f6"
+        ]
+      },
+      {
+        "hasFile": false
+      }
+    ]
+  }
+}

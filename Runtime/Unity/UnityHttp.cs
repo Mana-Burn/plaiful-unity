@@ -37,7 +37,17 @@ namespace PlaifulSdk
                 }
 
                 var done = new TaskCompletionSource<bool>();
-                var operation = web.SendWebRequest();
+                UnityWebRequestAsyncOperation operation;
+                try
+                {
+                    operation = web.SendWebRequest();
+                }
+                catch (InvalidOperationException e)
+                {
+                    // Unity 2022.1+ refuses http:// unless Player Settings allow it ("Insecure connection not allowed").
+                    return HttpResponse.Failed(e.Message);
+                }
+
                 if (operation.isDone) done.TrySetResult(true);
                 else operation.completed += _ => done.TrySetResult(true);
 

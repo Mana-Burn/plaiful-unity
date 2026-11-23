@@ -25,7 +25,8 @@ namespace PlaifulSdk.Editor
             RestoreIfBackedUp();
             var config = ConfigAssets.Find();
             if (config == null) return;
-            var env = config.BuildEnvironment;
+            // The environment of the target being built (its Player Settings defines), which may not be the editor's.
+            var env = ProdGuard.EnvironmentFor(config, report.summary.platform);
             Strip(config, env);
             Debug.Log("[Plaiful] This build carries only the " + env.ToId() + " settings of " + (config.ProductId ?? "the config") + "; the asset is restored after the build.");
         }

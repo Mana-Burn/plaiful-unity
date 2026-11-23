@@ -1,0 +1,38 @@
+{
+  "fixture": "config-manifest",
+  "contract": "0.1",
+  "about": "The dev client-config.md exactly as the provisioner writes it, read into one environment's settings. The public copy never carries the analytics ingest key.",
+  "sources": [
+    "lambda/functions/product-initialization-api/lambda_function.js: buildClientManifest, clientConfigOf (the recorded file is its output)"
+  ],
+  "args": {
+    "steps": [
+      {
+        "op": "config.manifest",
+        "file": "recorded/client-config-dev.md",
+        "environment": "dev"
+      }
+    ]
+  },
+  "expect": {
+    "steps": [
+      {
+        "productId": "roadforge",
+        "environment": {
+          "productId": "roadforge",
+          "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+          "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+          "ovidApiUrl": "https://ovid.example.com",
+          "prismWsUrl": "wss://ws.example.com/dev",
+          "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+          "analyticsIngestKey": "$absent",
+          "firebase": {
+            "projectId": "roadforge-fb",
+            "webApiKey": "fake-web-api-key",
+            "authDomain": "roadforge-fb.firebaseapp.com"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "fixture": "profile-not-approved",
+  "contract": "0.1",
+  "about": "The product's access list doesn't admit this player (an anonymous player while the product is on allowlist): 403 not_approved is reported as is, with no token refresh and no retry, and no profile is created.",
+  "sources": [
+    "lambda/functions/player-service/player_common.py: the access gate (403 not_approved)",
+    "lambda/functions/player-service/player_access.py"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "profile.loadOrCreate"
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/player-profile",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "error": "not_approved"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": false,
+        "code": "forbidden",
+        "serverCode": "not_approved",
+        "notApproved": true,
+        "status": 403
+      }
+    ]
+  }
+}

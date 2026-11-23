@@ -213,6 +213,60 @@ namespace PlaifulSdk
             }
         }
 
+        /// <summary>
+        /// Reads the file <c>plaiful init</c> writes in a Unity project (<see cref="ClientConfigFile.DefaultPath"/>):
+        /// every environment it knows, with the analytics ingest key where it has one. Never throws; a file that isn't
+        /// one gives a <see cref="ClientConfigFile.Problem"/>.
+        /// </summary>
+        public static ClientConfigFile ParseConfigFile(string json)
+        {
+            var file = new ClientConfigFile();
+            JObject root;
+            try
+            {
+                root = JToken.Parse(json ?? string.Empty) as JObject;
+            }
+            catch (JsonException e)
+            {
+                file.Problem = "It isn't JSON (" + e.Message + ").";
+                return file;
+            }
+
+            if (root == null || Str(root["format"]) == null || !Str(root["format"]).StartsWith(ClientConfigFile.FormatFamily, StringComparison.Ordinal))
+            {
+                file.Problem = "It isn't a Plaiful client configuration file (no \"format\": \"" + ClientConfigFile.Format + "\").";
+                return file;
+            }
+
+            file.ProductId = NonEmpty(root["product"]);
+            file.WrittenAt = Str(root["written_at"]);
+            file.WrittenBy = Str(root["written_by"]);
+            file.Config.ProductId = file.ProductId;
+            if (root["environments"] is JObject envs)
+            {
+                foreach (var env in PlaifulEnvironments.All)
+                {
+                    if (!(envs[env.ToId()] is JObject block)) continue;
+                    ApplyJson(file.Config, env, block);
+                    var key = NonEmpty(block["analyticsIngestKey"]);
+                    if (key != null) file.Config.Get(env).analyticsIngestKey = key;
+                }
+            }
+
+            // The file names one product; an environment block naming another doesn't change that.
+            file.Config.ProductId = file.ProductId ?? file.Config.ProductId;
+            if (root["missing"] is JObject missing)
+            {
+                foreach (var env in PlaifulEnvironments.All)
+                {
+                    var why = Str(missing[env.ToId()]);
+                    if (why != null && !file.Config.Has(env)) file.MissingNotes[env] = why;
+                }
+            }
+
+            return file;
+        }
+
         private static void ApplyJson(ParsedClientConfig output, PlaifulEnvironment env, JObject block)
         {
             var v = output.Get(env);

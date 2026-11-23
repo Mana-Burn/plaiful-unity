@@ -15,7 +15,7 @@ var PlaifulWebSocketLib = {
     },
     emit: function (id, kind, text) {
       if (!PWS.callback) return;
-      {{{ makeDynCall('viii', 'PWS.callback') }}}(id, kind, PWS.str(text));
+      {{{ makeDynCall('viii') }}}(PWS.callback, id, kind, PWS.str(text));
     }
   },
 

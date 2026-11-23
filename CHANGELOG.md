@@ -3,6 +3,41 @@
 All notable changes to this package are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - Unreleased
+
+Phase U4 (PLAI-244): hardening, conformance and docs. Still client contract 0.1.
+
+### Added
+
+- **The config from the CLI.** `plaiful init` (and `plaiful env`, `plaiful clone`) in a Unity repo writes
+  `Assets/Plaiful/plaiful-config.json` (format `plaiful-client-config/1`): dev from Plaiful, with the dev analytics
+  ingest key for the product's editors; staging and prod from their CDN copies once their CDN is known. The editor
+  imports it into `PlaifulConfig` whenever Unity imports the file (`ConfigFileImport`), so a linked repo gets its config
+  without the window. An environment the file lacks is refreshed from its CDN when the asset knows it; a file for
+  another product isn't imported unless **Window › Plaiful** replaces it (the window asks). Core:
+  `ClientConfigParser.ParseConfigFile`, `ClientConfigFile`. Needs the CLI release that has it.
+- **The prod guard in batch mode.** A prod build or play session in batch mode (CI) now fails unless the run has
+  `PLAIFUL_ALLOW_PROD=1` or `-plaifulAllowProd`; 0.4 let it through with a log line. The editor still asks.
+- **The conformance suite** (`Tests~/Conformance/v0.1`, run by `dotnet test`): 13 engine-neutral fixtures (config,
+  the asset URL rule, records and their errors, the profile and `not_approved`, an OVID quest from a recorded
+  `/v1/narrative`, OVID's token refresh, the live socket's push and refusal, a THESPIS turn, an analytics batch, the
+  wallet), checked against a mock server: every request and frame the client sends, and what it ends up with.
+- **CI** (`.github/workflows/ci.yml`): the dotnet tests and the netstandard2.1 build on every push; EditMode tests on
+  Unity 2021.3.45f2, 2022.3.62f2 and 6000.3.9f1 through GameCI, skipped (not failed) until the repo has a Unity licence
+  in its secrets.
+
+### Fixed
+
+- WebGL on Unity 2021.3: both `.jslib` files call back into C# with the one-argument `makeDynCall('viii')`, which
+  2021.3's Emscripten understands (the two-argument form needs Unity 2022.2). Checked in a Unity 6 WebGL build.
+- iOS and consoles: `WebGLWebSocketTransport`'s `__Internal` imports exist only in WebGL players, so a static link no
+  longer needs the `PlaifulWS_*` symbols.
+- A build's environment is read from the target's own Player Settings defines (`PLAIFUL_ENV_*`), for the prod guard and
+  for stripping the other environments, not from the editor's active target.
+- `UnityHttp`: an `http://` URL that Unity 2022.1+ refuses ("Insecure connection not allowed") is a `network` failure,
+  not an exception.
+- `ContractVersion.SdkVersion` is the package's version again (it said 0.2.0); a test keeps them equal.
+
 ## [0.4.0] - Unreleased
 
 Phase U3 (PLAI-243): characters and economy. Still client contract 0.1.

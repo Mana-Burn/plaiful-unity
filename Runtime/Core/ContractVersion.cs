@@ -12,6 +12,6 @@ namespace PlaifulSdk
         public const string HeaderName = "X-Plaiful-Contract";
 
         /// <summary>This SDK's own version (the UPM package version).</summary>
-        public const string SdkVersion = "0.2.0";
+        public const string SdkVersion = "0.5.0";
     }
 }

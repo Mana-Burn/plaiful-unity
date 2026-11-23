@@ -16,7 +16,7 @@ In Unity, **Window › Package Manager › + › Add package from git URL**, and
 https://github.com/Mana-Burn/plaiful-unity.git
 ```
 
-Pin a version by adding a tag, for example `https://github.com/Mana-Burn/plaiful-unity.git#v0.1.0`. Or add it to
+Pin a version by adding a tag, for example `https://github.com/Mana-Burn/plaiful-unity.git#v0.5.0`. Or add it to
 `Packages/manifest.json`:
 
 ```json
@@ -28,6 +28,20 @@ The repo is private for now: Git on your machine needs access to it.
 ## Quickstart
 
 ### 1. Write the config
+
+From the terminal, in the game's repo:
+
+```
+plaiful login
+plaiful init <your product>
+```
+
+`plaiful init` sees the Unity project and writes `Assets/Plaiful/plaiful-config.json`: dev from Plaiful (with the dev
+analytics ingest key, for the product's editors), and staging and prod from their CDN copies once their CDN is known.
+The SDK imports it into `Assets/Plaiful/Resources/PlaifulConfig.asset` whenever Unity sees it change. Commit the
+asset; the JSON stays out of git (`plaiful init` adds it to `Assets/Plaiful/.gitignore`). `plaiful env` rewrites it.
+
+Or from the editor:
 
 1. Open **Window › Plaiful** and press **Sign in to Plaiful**. Your browser opens the Plaiful CMS: approve the editor
    there (it's the same sign-in as `plaiful login`, and lasts 12 hours). If you've run `plaiful login`, the window
@@ -147,8 +161,13 @@ directly.
 ### Environments
 
 The build talks to the environment chosen in **Window › Plaiful** (stored in the config), unless a scripting define
-overrides it: `PLAIFUL_ENV_DEV`, `PLAIFUL_ENV_STAGING` or `PLAIFUL_ENV_PROD` (for CI). Choosing prod, playing against
-prod and building for prod each ask first.
+overrides it: `PLAIFUL_ENV_DEV`, `PLAIFUL_ENV_STAGING` or `PLAIFUL_ENV_PROD` (for CI). Set it in the build target's
+Player Settings: a define passed only as `BuildPlayerOptions.extraScriptingDefines` isn't visible to the editor, so the
+build would keep the asset's environment.
+
+Prod is guarded. In the editor, choosing prod, playing against prod and building for prod each ask first. In batch
+mode (CI) nobody can answer, so a prod build or play session fails unless the run has `PLAIFUL_ALLOW_PROD=1` or the
+`-plaifulAllowProd` argument.
 
 ### Sign-in: play first, account later
 
@@ -306,7 +325,7 @@ seconds or at 20 events, on focus loss and on quit, and kept through outages; `4
 (up to a minute, remembered across launches). Without an ingest URL and key analytics is off and every call is a no-op;
 `Plaiful.Analytics.StatusChanged` reports drops, acknowledgements, retries and pauses.
 
-## What's in 0.4 (U3), and what's next
+## What's in each version, and what's next
 
 | | |
 |---|---|
@@ -314,7 +333,11 @@ seconds or at 20 events, on focus loss and on quit, and kept through outages; `4
 | **In 0.2** | `Plaiful.Auth` (play first, link Google or Apple; REST, WebGL and Firebase Unity SDK providers), `Plaiful.Player` (profile, saver, creations), `Plaiful.Analytics`, the CLI's sign-in in the window, one environment per build, Validate setup's sample read, the Quickstart's second half |
 | **In 0.3** | `Plaiful.Live` (the live socket: handshake, heartbeat, reconnect, the router as events, ack and nack, state reports; native and WebGL transports), `Plaiful.Ovid` (the session reads, `/v1/narrative` and npc-offers with the quest checks, quest start, stage and resolution, encounters, lore and the codex, votes, state reports), the Quickstart's third part |
 | **In 0.4** | `Plaiful.Thespis` (lines to characters over the live socket: streamed replies, deltas, mood, guided tasks, cancellation, refusals, local generation; memory reset), `Plaiful.Wallet` (balances, history, quest claims, spends, reports; the offline outbox), the Quickstart's fourth part |
-| **U4** | The WebGL socket tested in a browser, the conformance suite in CI on all three Unity versions, `plaiful init` for Unity repos |
+| **In 0.5** | `plaiful init` writing the config for a Unity repo and the editor importing it, the prod guard for CI, the conformance suite, CI (dotnet, and EditMode on 2021.3, 2022.3 and 6), the WebGL quickstart proven in a browser, fixes for 2021.3 WebGL and iOS builds |
+| **U5** | Mana Burn on the SDK |
+
+For a coding agent in a Unity game repo, the `CLAUDE.md` to paste is in Plaiful's docs: `plaiful docs read
+unity-client` ("A CLAUDE.md for your Unity repo").
 
 ## Develop
 
@@ -329,6 +352,27 @@ The live socket's protocol (`LiveSession`), its router and backoff, OVID's reque
 THESPIS's chat (`ThespisChat`: the turn queue, streaming, refusals, local generation) and the wallet's requests and
 outbox are in `Plaiful.Core`, so `dotnet test` covers them; one test runs the native transport against a local
 WebSocket server.
+
+### The conformance suite
+
+`Tests~/Conformance/v0.1/` holds the contract as data: one JSON file per scenario (config, the asset URL rule, records,
+the profile, OVID, the live socket, THESPIS, analytics, the wallet). Each names the steps a client takes, every request
+or socket frame it must send, the server's answers (recorded from the server code, or from its golden tests with the
+prose replaced, in `recorded/`), and what the client must end up with. `dotnet test` runs them against a mock server
+(`Tests~/Core.Tests/Conformance`).
+
+A request matches when it has every field the fixture lists (others are allowed); `"$any"` means present and
+`"$absent"` means missing; `{name}` is a value from the fixture's `config` or `vars`. The files are engine-neutral: another
+SDK runs them with its own driver. They live here until the platform publishes a contract spec.
+
+### CI
+
+`.github/workflows/ci.yml` runs the dotnet tests and build on every push and pull request. Its EditMode jobs (Unity
+2021.3.45f2, 2022.3.62f2 and 6000.3.9f1, through GameCI) need a Unity licence in the repo's Actions secrets:
+`UNITY_EMAIL`, `UNITY_PASSWORD`, and `UNITY_LICENSE` (the contents of a Personal licence's `.ulf` file) or
+`UNITY_SERIAL` (a Pro serial). Without them those jobs are skipped, and the run says so.
+
+### Unity tests
 
 Unity tests: add the package to a project by path (`"com.plaiful.sdk": "file:<path to this repo>"`), add
 `"testables": ["com.plaiful.sdk"]` to its `manifest.json`, and run the EditMode tests in the Test Runner.

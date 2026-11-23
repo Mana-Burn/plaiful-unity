@@ -1,0 +1,74 @@
+{
+  "fixture": "live-not-approved",
+  "contract": "0.1",
+  "about": "The socket refuses a player the product's access list doesn't admit: auth_failed not_approved stops the client (state Refused). It doesn't reconnect or retry.",
+  "sources": [
+    "lambda/functions/prism-websocket-message/lambda_function.js: authenticate (auth_failed not_approved)"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "live.connect"
+      }
+    ]
+  },
+  "socket": [
+    {
+      "connect": {
+        "url": "{prismWsUrl}",
+        "query": {
+          "playerId": "{uid}",
+          "clientType": "game"
+        }
+      }
+    },
+    {
+      "send": {
+        "action": "authenticate",
+        "playerId": "{uid}",
+        "product": "roadforge",
+        "sessionToken": "{idToken}"
+      }
+    },
+    {
+      "receive": {
+        "type": "auth_failed",
+        "error": "not_approved"
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": false,
+        "code": "forbidden",
+        "serverCode": "not_approved"
+      }
+    ],
+    "live": {
+      "state": "Refused",
+      "authFailure": "not_approved",
+      "pushes": []
+    }
+  }
+}

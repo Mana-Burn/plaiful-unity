@@ -1,0 +1,271 @@
+{
+  "fixture": "ovid-quest-flow",
+  "contract": "0.1",
+  "about": "One OVID quest end to end: /v1/narrative (a recorded response, its prose replaced and its shape kept) gives quest graphs; the client starts one, reports its stages with the stage words and resolves it. Every body names the product and the player's uid as player_id.",
+  "sources": [
+    "lambda/functions/ovid-narrative-api/__tests__/fixtures/golden/delivery/a-fresh-player.json (recorded; scrubbed into recorded/ovid-narrative.json)",
+    "lambda/functions/ovid-narrative-api/lambda_function.js: /v1/narrative, /v1/quest-start, /v1/quest-stage, /v1/quest-resolution",
+    "ovid-client.md"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "ovid.narrative",
+        "temporal": {
+          "macro": 1,
+          "meso": 1,
+          "week": 3
+        }
+      },
+      {
+        "op": "ovid.start",
+        "quest": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+      },
+      {
+        "op": "ovid.stage",
+        "quest": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+        "stage": "ask",
+        "index": 0
+      },
+      {
+        "op": "ovid.stage",
+        "quest": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+        "stage": "explore",
+        "index": 1,
+        "satisfied": true
+      },
+      {
+        "op": "ovid.resolve",
+        "quest": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+        "result": "success"
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/narrative",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "product": "roadforge",
+          "player_id": "{uid}",
+          "request_type": "QUEST",
+          "temporal_context": {
+            "macro": 1,
+            "meso": 1,
+            "week": 3
+          },
+          "player_context": {
+            "quest_log": {
+              "active": [],
+              "completed": []
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "$file": "recorded/ovid-narrative.json",
+          "$path": "body"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/quest-start",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "product": "roadforge",
+          "player_id": "{uid}",
+          "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "status": "ok",
+          "eventId": "2026-11-19T10:20:00.000Z#QUEST_START#9b1e",
+          "questId": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/quest-stage",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "product": "roadforge",
+          "player_id": "{uid}",
+          "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+          "stage_type": "ask",
+          "stage_index": 0
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "success": true,
+          "player_id": "{uid}",
+          "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+          "stage_type": "ask",
+          "stage_index": 0,
+          "objective_satisfied": false,
+          "recorded_at": "2026-11-19T10:21:00.000Z"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/quest-stage",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "product": "roadforge",
+          "player_id": "{uid}",
+          "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+          "stage_type": "explore",
+          "stage_index": 1,
+          "objective_satisfied": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "success": true,
+          "player_id": "{uid}",
+          "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+          "stage_type": "explore",
+          "stage_index": 1,
+          "objective_satisfied": true,
+          "recorded_at": "2026-11-19T10:24:00.000Z"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/quest-resolution",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "product": "roadforge",
+          "player_id": "{uid}",
+          "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+          "result": "success"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "status": "ok",
+          "command_result": {
+            "success": true,
+            "message": "Quest 638ceedc-cf5d-4718-a36d-f28bece36a3a marked as success"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "quests": [
+          {
+            "questId": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+            "entry": "dialogue",
+            "atoms": [
+              "dialogue",
+              "epilogue",
+              "explore"
+            ]
+          },
+          {
+            "questId": "0a9c14f7-c3c7-46f0-8a41-2646148d4ad3",
+            "entry": "dialogue"
+          }
+        ],
+        "rejected": 0,
+        "encounters": 1
+      },
+      {
+        "ok": true,
+        "questId": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+      },
+      {
+        "ok": true,
+        "success": true,
+        "stage_type": "ask"
+      },
+      {
+        "ok": true,
+        "success": true,
+        "objective_satisfied": true
+      },
+      {
+        "ok": true,
+        "command_result": {
+          "success": true
+        }
+      }
+    ]
+  }
+}

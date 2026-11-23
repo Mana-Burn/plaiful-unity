@@ -1,0 +1,216 @@
+{
+  "fixture": "wallet-claim",
+  "contract": "0.1",
+  "about": "The product wallet (wallet: platform): the balances, a quest paid once (a second claim is already_claimed and grants nothing), and a spend refused for want of funds (402 insufficient: nothing spent).",
+  "sources": [
+    "lambda/functions/product-wallet/lambda_function.js: GET /game/wallet, POST /game/wallet/claim, POST /game/wallet/spend",
+    "lambda/shared/midas/product-ledger.js (402 insufficient)",
+    "midas-client.md"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "wallet.get"
+      },
+      {
+        "op": "wallet.claim",
+        "quest": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+      },
+      {
+        "op": "wallet.claim",
+        "quest": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+      },
+      {
+        "op": "wallet.spend",
+        "kind": "ore",
+        "amount": 30,
+        "reason": "shop",
+        "key": "buy-0001"
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/wallet",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "kinds": [
+            {
+              "id": "scrap",
+              "label": "Scrap",
+              "spendable": true
+            },
+            {
+              "id": "ore",
+              "label": "Ore",
+              "spendable": true
+            }
+          ],
+          "balances": {
+            "scrap": 120,
+            "ore": 0
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{apiBaseUrl}/game/wallet/claim",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+          "instance_id": "$absent"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "granted": {
+            "scrap": 40,
+            "ore": 8
+          },
+          "already_claimed": false,
+          "balances": {
+            "scrap": 160,
+            "ore": 8
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{apiBaseUrl}/game/wallet/claim",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "granted": {},
+          "already_claimed": true,
+          "balances": {
+            "scrap": 160,
+            "ore": 8
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{apiBaseUrl}/game/wallet/spend",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "kind": "ore",
+          "amount": 30,
+          "reason": "shop",
+          "idempotency_key": "buy-0001"
+        }
+      },
+      "response": {
+        "status": 402,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "error": "insufficient",
+          "message": "not enough ore"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "kinds": [
+          "scrap",
+          "ore"
+        ],
+        "balances": {
+          "scrap": 120,
+          "ore": 0
+        }
+      },
+      {
+        "ok": true,
+        "granted": {
+          "scrap": 40,
+          "ore": 8
+        },
+        "alreadyClaimed": false,
+        "balances": {
+          "balances": {
+            "scrap": 160,
+            "ore": 8
+          }
+        }
+      },
+      {
+        "ok": true,
+        "granted": {},
+        "alreadyClaimed": true
+      },
+      {
+        "ok": false,
+        "code": "insufficient",
+        "serverCode": "insufficient",
+        "status": 402
+      }
+    ]
+  }
+}

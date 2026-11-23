@@ -1,0 +1,126 @@
+{
+  "fixture": "ovid-forbidden-refresh",
+  "contract": "0.1",
+  "about": "OVID's authorizer answers a rejected token with a bare 403 {message: Forbidden}: the client refreshes the token once and retries once. A 403 with a reason (player_mismatch) is the request's fault and isn't retried.",
+  "sources": [
+    "lambda/ovid-serverless.yml and functions/ovid-game-authorizer (simple responses: 403 Forbidden)",
+    "lambda/shared/ovid/game-identity.js: bindGameIdentity (403 player_mismatch)",
+    "ovid-client.md §3.1"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "ovid.start",
+        "quest": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+      },
+      {
+        "op": "ovid.start",
+        "quest": "0a9c14f7-c3c7-46f0-8a41-2646148d4ad3"
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/quest-start",
+        "headers": {
+          "Authorization": "Bearer {idToken}"
+        },
+        "body": {
+          "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "message": "Forbidden"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/quest-start",
+        "headers": {
+          "Authorization": "Bearer {refreshedToken}"
+        },
+        "body": {
+          "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "status": "ok",
+          "eventId": "x#QUEST_START#1",
+          "questId": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/quest-start",
+        "headers": {
+          "Authorization": "Bearer {refreshedToken}"
+        },
+        "body": {
+          "quest_id": "0a9c14f7-c3c7-46f0-8a41-2646148d4ad3"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "error": "player_mismatch"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "questId": "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+      },
+      {
+        "ok": false,
+        "code": "forbidden",
+        "serverCode": "player_mismatch",
+        "status": 403
+      }
+    ]
+  }
+}

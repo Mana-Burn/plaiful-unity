@@ -1,0 +1,168 @@
+{
+  "fixture": "live-push",
+  "contract": "0.1",
+  "about": "The live socket: connect with the uid and clientType=game, authenticate with the product, the uid and the real ID token, report state, take an encounter_push and acknowledge it (ackPush with questId and product) before the game sees it; answer a push with no encounter with nackPush.",
+  "sources": [
+    "lambda/functions/prism-websocket-connect/lambda_function.js ($connect query)",
+    "lambda/functions/prism-websocket-message/lambda_function.js: authenticate, reportState, encounter_push, ackPush, nackPush",
+    "game-client-integration.md §PRISM WebSocket"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "live.connect"
+      },
+      {
+        "op": "live.report",
+        "state": "traveling",
+        "active": [
+          "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+        ]
+      }
+    ]
+  },
+  "socket": [
+    {
+      "connect": {
+        "url": "{prismWsUrl}",
+        "query": {
+          "playerId": "{uid}",
+          "clientType": "game"
+        }
+      }
+    },
+    {
+      "send": {
+        "action": "authenticate",
+        "playerId": "{uid}",
+        "product": "roadforge",
+        "sessionToken": "{idToken}",
+        "clientVersion": "{clientVersion}"
+      }
+    },
+    {
+      "receive": {
+        "type": "auth_success",
+        "connectionId": "Vx1aBcD2oAMCF-g=",
+        "serverTime": "2026-11-19T10:15:03.118Z"
+      }
+    },
+    {
+      "send": {
+        "action": "reportState",
+        "playerId": "{uid}",
+        "product": "roadforge",
+        "state": "traveling",
+        "activeQuests": [
+          "638ceedc-cf5d-4718-a36d-f28bece36a3a"
+        ]
+      }
+    },
+    {
+      "receive": {
+        "type": "encounter_push",
+        "pushId": "push-1792500000000-k3j9qa",
+        "timestamp": "2026-11-19T10:30:00.000Z",
+        "playerId": "{uid}",
+        "encounter": {
+          "questId": "84073c4f-1e2d-4c3b-9a8f-7e6d5c4b3a21",
+          "title": "Ambush at the Ford",
+          "quest_context": "interstitial",
+          "entry": "n1",
+          "nodes": {
+            "n1": {
+              "type": "combat",
+              "goto": "n2",
+              "enemy": {
+                "name": "Bandit"
+              }
+            },
+            "n2": {
+              "type": "epilogue",
+              "close": "The ford is clear."
+            }
+          },
+          "rewards": {
+            "scrap": 12
+          },
+          "trigger": {
+            "parent_quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
+            "phase": "travel_outbound"
+          }
+        }
+      }
+    },
+    {
+      "receive": {
+        "type": "encounter_push",
+        "pushId": "push-1792500000001-zz00aa",
+        "timestamp": "2026-11-19T10:31:00.000Z",
+        "playerId": "{uid}"
+      }
+    },
+    {
+      "send": {
+        "action": "ackPush",
+        "pushId": "push-1792500000000-k3j9qa",
+        "playerId": "{uid}",
+        "questId": "84073c4f-1e2d-4c3b-9a8f-7e6d5c4b3a21",
+        "product": "roadforge"
+      }
+    },
+    {
+      "send": {
+        "action": "nackPush",
+        "pushId": "push-1792500000001-zz00aa",
+        "playerId": "{uid}",
+        "reason": "$any"
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "connectionId": "Vx1aBcD2oAMCF-g="
+      },
+      {
+        "sent": true
+      }
+    ],
+    "live": {
+      "state": "Connected",
+      "pushes": [
+        {
+          "pushId": "push-1792500000000-k3j9qa",
+          "questId": "84073c4f-1e2d-4c3b-9a8f-7e6d5c4b3a21",
+          "entry": "n1"
+        }
+      ],
+      "rejected": [
+        {
+          "pushId": "push-1792500000001-zz00aa",
+          "reason": "$any"
+        }
+      ]
+    }
+  }
+}

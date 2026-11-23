@@ -1,0 +1,124 @@
+{
+  "fixture": "records-paging",
+  "contract": "0.1",
+  "about": "GET {apiBaseUrl}/game/{agent} on the product's own gateway with the player's token, page by page: last_key is passed back until a page has none. The gateway strips img_url.",
+  "sources": [
+    "lambda/functions/generic-executor/lambda_function.py: handle_list (limit, last_key, items/count/last_key)",
+    "game-client-asset-contract.md §1a"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "records.list",
+        "agent": "crew-portraits",
+        "pageSize": 2
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/crew-portraits",
+        "query": {
+          "limit": "2",
+          "last_key": "$absent",
+          "product": "$absent"
+        },
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+          "X-Data-Version": "7"
+        },
+        "body": {
+          "items": [
+            {
+              "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+              "name": "Rust Hound",
+              "image_hash": "a1b2c3",
+              "render_status": "complete"
+            },
+            {
+              "uuid": "8b2d4e6f-0a1c-4e3b-9d5f-7a9c1e3b5d70",
+              "name": "Tin Warden",
+              "render_status": "pending"
+            }
+          ],
+          "count": 2,
+          "last_key": "8b2d4e6f-0a1c-4e3b-9d5f-7a9c1e3b5d70"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/crew-portraits",
+        "query": {
+          "limit": "2",
+          "last_key": "8b2d4e6f-0a1c-4e3b-9d5f-7a9c1e3b5d70"
+        },
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "items": [
+            {
+              "uuid": "c4e6a8b0-2d4f-4a6c-8e0b-1d3f5a7c9e21",
+              "name": "Glass Fox",
+              "image_hash": "ff00aa"
+            }
+          ],
+          "count": 1
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "uuids": [
+          "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+          "8b2d4e6f-0a1c-4e3b-9d5f-7a9c1e3b5d70",
+          "c4e6a8b0-2d4f-4a6c-8e0b-1d3f5a7c9e21"
+        ],
+        "imgUrls": []
+      }
+    ]
+  }
+}

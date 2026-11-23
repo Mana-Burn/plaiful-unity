@@ -1,0 +1,194 @@
+{
+  "fixture": "profile-first-session",
+  "contract": "0.1",
+  "about": "A new player: GET answers 404 profile_not_found, so the client creates the profile with one POST; a save is a PATCH on expected_version; a stale version is 409 profile_version_conflict, reported as conflict and never retried.",
+  "sources": [
+    "lambda/functions/player-service/player_profile.py (GET/POST/PATCH, 404 profile_not_found, 409 profile_version_conflict)",
+    "game-client-integration.md: Player profile"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "profile.loadOrCreate"
+      },
+      {
+        "op": "profile.save",
+        "expectedVersion": 1,
+        "clientState": {
+          "level": 2
+        }
+      },
+      {
+        "op": "profile.save",
+        "expectedVersion": 1,
+        "clientState": {
+          "level": 3
+        }
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/player-profile",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "error": "profile_not_found"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{apiBaseUrl}/game/player-profile",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "expected_version": "$absent"
+        }
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "profile": {
+            "player_id": "{uid}",
+            "product": "roadforge",
+            "auth_project_id": "roadforge-fb",
+            "schema_version": 1,
+            "profile_version": 1,
+            "created_at": "2026-11-19T10:15:02.481233+00:00",
+            "updated_at": "2026-11-19T10:15:02.481233+00:00",
+            "display_name": "Player",
+            "preferences": {},
+            "client_state": {}
+          },
+          "created": true
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "url": "{apiBaseUrl}/game/player-profile",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "expected_version": 1,
+          "client_state": {
+            "level": 2
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "profile": {
+            "player_id": "{uid}",
+            "product": "roadforge",
+            "auth_project_id": "roadforge-fb",
+            "schema_version": 1,
+            "profile_version": 2,
+            "created_at": "2026-11-19T10:15:02.481233+00:00",
+            "updated_at": "2026-11-19T10:15:02.481233+00:00",
+            "display_name": "Player",
+            "preferences": {},
+            "client_state": {
+              "level": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
+        "url": "{apiBaseUrl}/game/player-profile",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "expected_version": 1,
+          "client_state": {
+            "level": 3
+          }
+        }
+      },
+      "response": {
+        "status": 409,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "error": "profile_version_conflict"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "version": 1,
+        "playerId": "{uid}"
+      },
+      {
+        "ok": true,
+        "version": 2,
+        "clientState": {
+          "level": 2
+        }
+      },
+      {
+        "ok": false,
+        "code": "conflict",
+        "serverCode": "profile_version_conflict",
+        "status": 409
+      }
+    ]
+  }
+}

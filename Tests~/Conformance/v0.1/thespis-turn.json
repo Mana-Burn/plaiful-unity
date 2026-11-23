@@ -1,0 +1,180 @@
+{
+  "fixture": "thespis-turn",
+  "contract": "0.1",
+  "about": "One line to a THESPIS character over the live socket: sendMessage with engineId thespis, the persona, the situation and the uid; status frames, the reply in chunks, then complete with the whole text, the character's state and what it changed (delta). complete's text wins over the chunks.",
+  "sources": [
+    "lambda/functions/prism-websocket-message/lambda_function.js: sendMessage; status, chunk and complete frames",
+    "thespis-state.js, thespis-world-state.js",
+    "thespis-client.md"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "live.connect"
+      },
+      {
+        "op": "thespis.say",
+        "persona": "vale",
+        "text": "Can you get the scrubber running?",
+        "situation": "hard-landing"
+      }
+    ]
+  },
+  "socket": [
+    {
+      "connect": {
+        "url": "{prismWsUrl}",
+        "query": {
+          "playerId": "{uid}",
+          "clientType": "game"
+        }
+      }
+    },
+    {
+      "send": {
+        "action": "authenticate",
+        "playerId": "{uid}",
+        "product": "roadforge",
+        "sessionToken": "{idToken}"
+      }
+    },
+    {
+      "receive": {
+        "type": "auth_success",
+        "connectionId": "c-1",
+        "serverTime": "2026-11-19T10:15:03.118Z"
+      }
+    },
+    {
+      "send": {
+        "action": "sendMessage",
+        "engineId": "thespis",
+        "product": "roadforge",
+        "personaId": "vale",
+        "situationId": "hard-landing",
+        "userId": "{uid}",
+        "message": "Can you get the scrubber running?",
+        "personaOverride": "$absent"
+      }
+    },
+    {
+      "receive": {
+        "type": "status",
+        "status": "thinking",
+        "message": "Processing your request..."
+      }
+    },
+    {
+      "receive": {
+        "type": "status",
+        "status": "generating",
+        "message": "Writing..."
+      }
+    },
+    {
+      "receive": {
+        "type": "chunk",
+        "text": "Seat the cell "
+      }
+    },
+    {
+      "receive": {
+        "type": "chunk",
+        "text": "first, then vent"
+      }
+    },
+    {
+      "receive": {
+        "type": "complete",
+        "fullResponse": "Seat the cell first, then vent.",
+        "dataSources": [],
+        "toolResults": [],
+        "thespisState": {
+          "mood": {
+            "valence": -12,
+            "arousal": 30,
+            "dominance": 5
+          },
+          "tension": 42,
+          "cornered": false,
+          "breakPoint": 70,
+          "peak_tension": 55,
+          "last": {
+            "kind": "reliever",
+            "threat": 0,
+            "tension_delta": -8,
+            "reason": "operator calm",
+            "interpersonal": "neutral",
+            "interpersonal_weight": 0
+          }
+        },
+        "delta": {
+          "conditions": {
+            "scrubber": "nominal"
+          },
+          "telemetry": {
+            "o2": 55
+          },
+          "urgency": "stable",
+          "status": "live",
+          "alert": "Scrubber restored"
+        },
+        "cost": {
+          "estimatedUsd": 0.004812,
+          "model": "model-id",
+          "tokens": {
+            "input": 5210,
+            "output": 180,
+            "cached": 0
+          },
+          "breakdown": {
+            "main": 0.0041,
+            "appraisal": 0.0007
+          },
+          "estimate": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true
+      },
+      {
+        "ok": true,
+        "text": "Seat the cell first, then vent.",
+        "chunks": [
+          "Seat the cell ",
+          "first, then vent"
+        ],
+        "statuses": [
+          "thinking",
+          "generating"
+        ],
+        "urgency": "stable",
+        "tension": 42
+      }
+    ]
+  }
+}

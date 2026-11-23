@@ -139,6 +139,7 @@ namespace PlaifulSdk
 
         private delegate void EventCallback(int id, int kind, IntPtr text);
 
+#if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] private static extern void PlaifulWS_SetCallback(EventCallback callback);
 
         [DllImport("__Internal")] private static extern void PlaifulWS_Connect(int id, string url);
@@ -148,5 +149,30 @@ namespace PlaifulSdk
         [DllImport("__Internal")] private static extern void PlaifulWS_Close(int id);
 
         [DllImport("__Internal")] private static extern void PlaifulWS_Free(IntPtr ptr);
+#else
+        // Outside a WebGL player there is no jslib, so no __Internal symbols (iOS and consoles link those statically).
+        // IsSupported is false there, so none of these is reached.
+        private static void PlaifulWS_SetCallback(EventCallback callback)
+        {
+            _ = callback;
+        }
+
+        private static void PlaifulWS_Connect(int id, string url)
+        {
+        }
+
+        private static int PlaifulWS_Send(int id, string text)
+        {
+            return 0;
+        }
+
+        private static void PlaifulWS_Close(int id)
+        {
+        }
+
+        private static void PlaifulWS_Free(IntPtr ptr)
+        {
+        }
+#endif
     }
 }

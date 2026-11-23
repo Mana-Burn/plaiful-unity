@@ -36,6 +36,116 @@ namespace PlaifulSdk.Tests
         }
     }
 
+    public class ProdGuardTests
+    {
+        [Test]
+        public void Prod_asks_in_the_editor_and_needs_the_flag_in_batch_mode()
+        {
+            Assert.AreEqual(ProdDecision.Allow, ProdGuard.Decide(PlaifulEnvironment.Dev, true, false));
+            Assert.AreEqual(ProdDecision.Allow, ProdGuard.Decide(PlaifulEnvironment.Staging, false, false));
+            Assert.AreEqual(ProdDecision.Ask, ProdGuard.Decide(PlaifulEnvironment.Prod, false, true), "a person is always asked");
+            Assert.AreEqual(ProdDecision.Refuse, ProdGuard.Decide(PlaifulEnvironment.Prod, true, false));
+            Assert.AreEqual(ProdDecision.AllowFlagged, ProdGuard.Decide(PlaifulEnvironment.Prod, true, true));
+            StringAssert.Contains("PLAIFUL_ALLOW_PROD=1", ProdGuard.RefusalMessage("siege"));
+        }
+
+        [Test]
+        public void The_flag_is_the_variable_or_the_argument()
+        {
+            Assert.IsTrue(ProdGuard.IsAllowFlag("1", null));
+            Assert.IsTrue(ProdGuard.IsAllowFlag(" true ", null));
+            Assert.IsTrue(ProdGuard.IsAllowFlag(null, new[] { "Unity.exe", "-batchmode", "-plaifulAllowProd" }));
+            Assert.IsFalse(ProdGuard.IsAllowFlag("0", new[] { "-batchmode" }));
+            Assert.IsFalse(ProdGuard.IsAllowFlag(string.Empty, null));
+        }
+
+        [Test]
+        public void The_build_targets_defines_name_its_environment()
+        {
+            Assert.AreEqual(PlaifulEnvironment.Prod, ProdGuard.EnvironmentFromDefines("FOO;PLAIFUL_ENV_PROD"));
+            Assert.AreEqual(PlaifulEnvironment.Prod, ProdGuard.EnvironmentFromDefines("PLAIFUL_ENV_DEV;PLAIFUL_ENV_PROD"), "prod wins, as in PlaifulConfig");
+            Assert.AreEqual(PlaifulEnvironment.Staging, ProdGuard.EnvironmentFromDefines(" PLAIFUL_ENV_STAGING "));
+            Assert.IsNull(ProdGuard.EnvironmentFromDefines("PLAIFUL_ENV_PRODUCTION;UNITY_X"));
+            Assert.IsNull(ProdGuard.EnvironmentFromDefines(null));
+        }
+    }
+
+    public class ConfigFileImportTests
+    {
+        private const string File1 = @"{ ""format"": ""plaiful-client-config/1"", ""product"": ""roadforge"", ""written_by"": ""plaiful 0.18.0"",
+  ""environments"": { ""dev"": { ""productId"": ""roadforge"", ""environment"": ""dev"", ""apiBaseUrl"": ""https://abc.example.com/"",
+    ""assetCdnUrl"": ""https://d1.example.net"", ""analyticsIngestKey"": ""pak_dev_abc"",
+    ""firebase"": { ""projectId"": ""roadforge-fb"", ""webApiKey"": ""AIza-test"", ""authDomain"": null } } },
+  ""missing"": { ""staging"": ""its CDN isn't known yet"" } }";
+
+        private string _path;
+        private PlaifulConfig _config;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _path = Path.Combine(Path.GetTempPath(), "plaiful-config-" + Guid.NewGuid().ToString("N") + ".json");
+            File.WriteAllText(_path, File1);
+            _config = ScriptableObject.CreateInstance<PlaifulConfig>();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            File.Delete(_path);
+            UnityEngine.Object.DestroyImmediate(_config);
+        }
+
+        [Test]
+        public void Only_the_cli_files_path_is_watched()
+        {
+            Assert.IsTrue(ConfigFileImport.IsConfigFile("Assets/Plaiful/plaiful-config.json"));
+            Assert.IsTrue(ConfigFileImport.IsConfigFile("Assets\\Plaiful\\plaiful-config.json"));
+            Assert.IsFalse(ConfigFileImport.IsConfigFile("Assets/Other/plaiful-config.json"));
+        }
+
+        [UnityTest]
+        public IEnumerator Writes_what_the_file_has_and_says_what_it_lacks()
+        {
+            var task = ConfigFileImport.ImportAsync(_path, _config, false);
+            yield return TestSupport.Await(task);
+            var dev = _config.Get(PlaifulEnvironment.Dev);
+            Assert.AreEqual("https://abc.example.com", dev.apiBaseUrl);
+            Assert.AreEqual("pak_dev_abc", dev.analyticsIngestKey);
+            Assert.AreEqual("roadforge-fb.firebaseapp.com", dev.firebase.authDomain);
+            var staging = task.Result.Find(l => l.Environment == PlaifulEnvironment.Staging);
+            Assert.IsFalse(staging.Written);
+            StringAssert.Contains("its CDN isn't known yet", staging.Detail);
+            Assert.IsNull(ConfigValues.Clean(_config.Get(PlaifulEnvironment.Prod).apiBaseUrl), "an environment the file lacks stays as it was");
+        }
+
+        [UnityTest]
+        public IEnumerator A_file_for_another_product_is_not_imported_unless_replacing()
+        {
+            _config.Set(PlaifulEnvironment.Dev, new EnvironmentConfig { productId = "siege", apiBaseUrl = "https://siege.example.com" });
+            var refused = ConfigFileImport.ImportAsync(_path, _config, false);
+            yield return TestSupport.Await(refused);
+            Assert.AreEqual("https://siege.example.com", _config.Get(PlaifulEnvironment.Dev).apiBaseUrl);
+            StringAssert.Contains("not imported", refused.Result[0].Detail);
+
+            var replaced = ConfigFileImport.ImportAsync(_path, _config, true);
+            yield return TestSupport.Await(replaced);
+            Assert.AreEqual("roadforge", _config.ProductId);
+            Assert.AreEqual("https://abc.example.com", _config.Get(PlaifulEnvironment.Dev).apiBaseUrl);
+        }
+
+        [UnityTest]
+        public IEnumerator A_file_that_isnt_one_writes_nothing()
+        {
+            File.WriteAllText(_path, "{ \"environments\": {} }");
+            var task = ConfigFileImport.ImportAsync(_path, _config, false);
+            yield return TestSupport.Await(task);
+            Assert.IsFalse(task.Result[0].Written);
+            StringAssert.Contains("format", task.Result[0].Detail);
+            Assert.IsNull(_config.ProductId);
+        }
+    }
+
     public class BuildConfigStepTests
     {
         private const string Folder = "Assets/PlaifulBuildStepTemp";

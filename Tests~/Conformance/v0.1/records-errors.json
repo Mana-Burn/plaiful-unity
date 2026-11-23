@@ -1,0 +1,119 @@
+{
+  "fixture": "records-errors",
+  "contract": "0.1",
+  "about": "A 401 from the gateway's authorizer refreshes the player's token once and retries once. An unknown agent is the executor's 404, reported as not_found, never retried.",
+  "sources": [
+    "lambda/functions/product-initialization-api/lambda_function.js: GameClientAuthorizer (API Gateway answers 401 {message: Unauthorized})",
+    "lambda/functions/generic-executor/lambda_function.py: 404 Agent config not found"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "records.get",
+        "agent": "crew-portraits",
+        "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11"
+      },
+      {
+        "op": "records.list",
+        "agent": "no-such-agent"
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/crew-portraits/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+        "headers": {
+          "Authorization": "Bearer {idToken}"
+        }
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "message": "Unauthorized"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/crew-portraits/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+        "headers": {
+          "Authorization": "Bearer {refreshedToken}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+          "name": "Rust Hound",
+          "image_hash": "a1b2c3"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/no-such-agent",
+        "headers": {
+          "Authorization": "Bearer {refreshedToken}"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "error": "Agent config not found: no-such-agent"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "record": {
+          "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+          "name": "Rust Hound"
+        }
+      },
+      {
+        "ok": false,
+        "code": "not_found",
+        "status": 404
+      }
+    ]
+  }
+}
