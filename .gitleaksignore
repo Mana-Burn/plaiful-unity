@@ -1,0 +1,3 @@
+# A DynamoDB paging cursor in a test fixture (a record's uuid under "last_key"), not a credential.
+8874aebea27009082dcdbadf5fd855b5ed16f116:Tests~/Conformance/v0.1/records-paging.json:generic-api-key:75
+8874aebea27009082dcdbadf5fd855b5ed16f116:Tests~/Conformance/v0.1/records-paging.json:generic-api-key:85
