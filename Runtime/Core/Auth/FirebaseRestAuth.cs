@@ -29,7 +29,7 @@ namespace PlaifulSdk
     /// uid, kept on the device across launches), link Google or Apple later to the same uid. ID tokens are refreshed
     /// before they expire; the refresh token is saved through an <see cref="ISessionStore"/>.
     /// </summary>
-    public sealed class FirebaseRestAuth : IPlaifulAuth
+    public sealed class FirebaseRestAuth : IPlaifulAuth, ICustomTokenAuth
     {
         private const int StoreVersion = 1;
         private readonly FirebaseAuthApi _api;
@@ -196,6 +196,19 @@ namespace PlaifulSdk
             if (!r.Ok) return r.AsFailure<PlaifulUser>();
             var user = await Adopt(r.Value, false, credential.ProviderId);
             RaiseSignedIn(user);
+            RaiseChanged(user);
+            return PlaifulResult<PlaifulUser>.Success(user, r.Status);
+        }
+
+        /// <inheritdoc />
+        public async Task<PlaifulResult<PlaifulUser>> SignInWithCustomTokenAsync(string customToken, string providerId, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(customToken)) throw new ArgumentNullException(nameof(customToken));
+            var before = User;
+            var r = await _api.SignInWithCustomTokenAsync(customToken, cancellationToken);
+            if (!r.Ok) return r.AsFailure<PlaifulUser>();
+            var user = await Adopt(r.Value, false, providerId);
+            if (before == null || before.Uid != user.Uid) RaiseSignedIn(user);
             RaiseChanged(user);
             return PlaifulResult<PlaifulUser>.Success(user, r.Status);
         }

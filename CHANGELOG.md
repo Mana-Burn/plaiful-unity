@@ -3,6 +3,63 @@
 All notable changes to this package are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-11-30
+
+PLAI-246: the platform gaps the SDK found. Still client contract 0.1.
+
+Most of it needs the platform release with PLAI-246: live in dev and staging since 2026-11-30 (provisioning version
+18, on every product once it's caught up); prod gets it later. Where a game's environment doesn't have it, the SDK
+works as 0.5 did: Apple and Play Games sign-in fail, replies come in one piece, and there's no server version to
+compare. A game's mobile sign-in settings are set with `plaiful sign-in` (CLI 0.24.0 or later) or in the CMS.
+
+### Added
+
+#### Sign-in
+
+- **Apple and Play Games sign-in through Plaiful, for every game.** `Plaiful.Auth.SignInWithAppleAsync(identityToken,
+  rawNonce)` and `SignInWithPlayGamesAsync(serverAuthCode)` (or the no-argument forms, with `AppleCredentialSource` /
+  the new `PlayGamesAuthCodeSource`) send the plugin's token to the product's gateway (`POST /game/auth/apple`,
+  `/game/auth/play-games`) with the signed-in player's token, then sign in with the Firebase custom token it answers.
+  A play-first player keeps their uid; an identity that already has a player signs in as them
+  (`Plaiful.Auth.LastPlatformSignIn.PreviousUid`). A game without its mobile sign-in settings fails as
+  `NotConfigured` with the setting's name in `ServerCode`. The REST and Firebase Unity SDK providers do it; WebGL's
+  doesn't. Core: `PlatformSignInClient`, `PlatformSignIn.RunAsync`, `ICustomTokenAuth`,
+  `FirebaseAuthApi.SignInWithCustomTokenAsync`. Conformance fixture `platform-sign-in`.
+- **The game's mobile apps in the config.** `firebase.apps.android` / `.ios` in the client config (registered in the
+  game's Firebase project at product setup) read into `FirebaseWebConfig.android` / `.ios` (`FirebaseAppConfig`:
+  `appId`, `bundleId`, `apiKey`). On iOS, Apple sign-in warns when the build's bundle id isn't the registered one.
+
+#### The contract version
+
+- **Read back from the server.** Every answer's `X-Plaiful-Contract` (and `X-Plaiful-Contract-Deprecated`) goes to a
+  `ContractWatch` (`ContractVersion.Shared` unless `ApiClientOptions.Contract` gives another), as do a character's
+  `complete` frame (`contract`) and the analytics ingest's answer. It warns once in the console when the server's
+  major is ahead of the SDK's, and once when the SDK's version is deprecated; calls never fail for it.
+  `ContractVersion.Check(server, deprecated)` compares two versions. Conformance fixture `contract-version`.
+
+#### THESPIS
+
+- **Replies word by word.** A line asks for streaming (`stream: true`; `ThespisSayOptions.Stream`, on by default).
+  Before the PRISM release that honours it, replies still come in one piece.
+- **Turn ids.** Each line sends a `turnId` (`ThespisSayOptions.TurnId`, else a new one; `ThespisTurn.TurnId`). The
+  server tags every frame of the reply with it and the `personaId`; a frame tagged with another line's id is ignored.
+- **The server's line cap.** An `error` frame with `code: "throttled"` (the server's hourly cap per player) fails the
+  line as `PlaifulErrorCode.Throttled` (`ThespisErrors.ServerLineCap`; `retryAfterS` in `Error.Details`). The server
+  only logs the cap for now.
+
+#### The live socket
+
+- **Two more refusals named.** `LiveAuthErrors.ProductRequired` and `PlayerMismatch`, for when the server's socket
+  check enforces (it only logs for now). The SDK already sends the product, the uid and a fresh token.
+
+### Changed
+
+- **Every wallet claim names its completion.** `WalletRequests.Claim` (so `ClaimAsync` and `QueueClaim`) makes an
+  `instance_id` when the game passes none, and the outbox keeps it across launches: a retry never pays a repeatable
+  quest twice, even in a later cooldown window (once the product wallet's PLAI-246 release is out). The
+  `wallet-claim` fixture's first claim now sends one.
+- The package's version is 0.6.0 (`package.json`, `ContractVersion.SdkVersion`).
+
 ## [0.5.0] - Unreleased
 
 Phase U4 (PLAI-244): hardening, conformance and docs. Still client contract 0.1.

@@ -21,8 +21,10 @@ namespace PlaifulSdk.Tests.Conformance
             Config = fixture.Config;
             var v = fixture.Vars;
             Tokens = new StaticTokenProvider(Get(v, "idToken"), Get(v, "uid"), () => Get(v, "refreshedToken"));
+            Contract = new ContractWatch(ContractWarnings.Add);
             Api = new ApiClient(Server, Tokens, new ApiClientOptions
             {
+                Contract = Contract,
                 Jitter = () => 0,
                 Clock = () => Now,
                 Delay = (d, ct) => Task.CompletedTask,
@@ -38,6 +40,11 @@ namespace PlaifulSdk.Tests.Conformance
         public StaticTokenProvider Tokens { get; }
 
         public ApiClient Api { get; }
+
+        /// <summary>This fixture's contract watch (not the shared one), and what it warned.</summary>
+        public ContractWatch Contract { get; }
+
+        public List<string> ContractWarnings { get; } = new List<string>();
 
         public ManualTimer Timer { get; } = new ManualTimer();
 
@@ -241,6 +248,20 @@ namespace PlaifulSdk.Tests.Conformance
                     return new JObject { ["statuses"] = statuses };
                 }
 
+                // ── The contract version ────────────────────────────────────────────────────────────────────────────
+                case "contract":
+                {
+                    var last = rig.Contract.Last;
+                    return new JObject
+                    {
+                        ["client"] = ContractVersion.Current,
+                        ["server"] = last?.Server,
+                        ["status"] = Snake(last?.Status ?? ContractStatus.Unknown),
+                        ["deprecated"] = new JArray((last?.DeprecatedVersions ?? new List<string>()).Cast<object>().ToArray()),
+                        ["warnings"] = rig.ContractWarnings.Count,
+                    };
+                }
+
                 // ── Wallet ──────────────────────────────────────────────────────────────────────────────────────────
                 case "wallet.get":
                     return Res(await Wallet(rig).GetAsync(), Balances);
@@ -260,6 +281,26 @@ namespace PlaifulSdk.Tests.Conformance
                         ["alreadyRecorded"] = v.AlreadyRecorded,
                     });
 
+                // ── The platform's Apple and Play Games sign-in (PLAI-246) ─────────────────────────────────────────────
+                case "auth.apple":
+                case "auth.playGames":
+                {
+                    // signedOut: a first sign-in, with nobody signed in (no token goes along).
+                    var api = s["signedOut"] != null && (bool)s["signedOut"]
+                        ? new ApiClient(rig.Server, null, new ApiClientOptions { Contract = rig.Contract, Jitter = () => 0, Clock = () => rig.Now, Delay = (d, ct) => Task.CompletedTask })
+                        : rig.Api;
+                    var client = new PlatformSignInClient(api, c.apiBaseUrl);
+                    var r = op == "auth.apple"
+                        ? await client.ExchangeAppleAsync((string)s["identityToken"], (string)s["nonce"])
+                        : await client.ExchangePlayGamesAsync((string)s["serverAuthCode"]);
+                    return Res(r, v =>
+                    {
+                        var o = new JObject { ["uid"] = v.Uid, ["provider"] = v.Provider, ["newUser"] = v.NewUser, ["linked"] = v.Linked, ["hasCustomToken"] = v.CustomToken != null };
+                        if (v.PreviousUid != null) o["previousUid"] = v.PreviousUid;
+                        return o;
+                    });
+                }
+
                 default:
                     throw new InvalidOperationException("The Unity SDK has no driver for the step '" + op + "'.");
             }
@@ -274,6 +315,20 @@ namespace PlaifulSdk.Tests.Conformance
                 ["pushes"] = (JArray)state["pushes"],
                 ["rejected"] = (JArray)state["rejected"],
             };
+        }
+
+        /// <summary>A status as the fixtures write it: <c>MajorAhead</c> is <c>major_ahead</c>.</summary>
+        private static string Snake(ContractStatus s)
+        {
+            var name = s.ToString();
+            var b = new System.Text.StringBuilder();
+            for (var i = 0; i < name.Length; i++)
+            {
+                if (i > 0 && char.IsUpper(name[i])) b.Append('_');
+                b.Append(char.ToLowerInvariant(name[i]));
+            }
+
+            return b.ToString();
         }
 
         private static JObject Res<T>(PlaifulResult<T> r, Func<T, JToken> map)

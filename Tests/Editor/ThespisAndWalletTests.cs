@@ -174,7 +174,9 @@ namespace PlaifulSdk.Tests
             Assert.IsTrue(WalletErrors.IsInsufficient(spend.Result.Error));
             var claim = http.Requests.Last(r => r.Url.EndsWith("/claim"));
             Assert.AreEqual("Bearer player-token", claim.Headers["Authorization"]);
-            Assert.AreEqual("{\"quest_id\":\"q-12\"}", Encoding.UTF8.GetString(claim.Body));
+            var body = JObject.Parse(Encoding.UTF8.GetString(claim.Body));
+            Assert.AreEqual("q-12", (string)body["quest_id"]);
+            StringAssert.StartsWith("c_", (string)body["instance_id"]); // one per completion (PLAI-246)
             UnityEngine.Object.DestroyImmediate(config);
         }
     }

@@ -24,13 +24,18 @@ namespace PlaifulSdk
         private static readonly Regex Reason = new Regex("^(grant|spend|refund|purchase|accrual)\\.[a-z0-9_.]{1,60}$", RegexOptions.CultureInvariant);
         private static readonly Regex SpendReason = new Regex("^[a-z0-9_.]{1,60}$", RegexOptions.CultureInvariant);
 
-        /// <summary><c>{ quest_id, instance_id?, bonus? }</c>, or why it can't be sent.</summary>
+        /// <summary>
+        /// <c>{ quest_id, instance_id, bonus? }</c>, or why it can't be sent. With no <paramref name="instanceId"/> a new
+        /// one is made: one per completion, so a retry of this body (the SDK's own, or the outbox's after a restart) never
+        /// pays a repeatable quest twice, even in a later cooldown window. Pass your own (the run's id) to make a claim
+        /// you build again later the same completion.
+        /// </summary>
         public static PlaifulResult<JObject> Claim(string questId, string instanceId = null, IEnumerable<string> bonus = null)
         {
             if (questId == null || !QuestId.IsMatch(questId.Trim())) return Fail("quest_id is the quest's id (up to 128 letters, digits and _ . : -).");
             if (instanceId != null && !InstanceId.IsMatch(instanceId)) return Fail("instance_id: up to 64 letters, digits and _ . : -.");
             var o = new JObject { ["quest_id"] = questId.Trim() };
-            if (instanceId != null) o["instance_id"] = instanceId;
+            o["instance_id"] = instanceId ?? WalletKeys.New("c_");
             var b = (bonus ?? Enumerable.Empty<string>()).Where(x => !string.IsNullOrEmpty(x)).Distinct().ToArray();
             if (b.Length > 0) o["bonus"] = new JArray(b.Cast<object>().ToArray());
             return PlaifulResult<JObject>.Success(o, 0);

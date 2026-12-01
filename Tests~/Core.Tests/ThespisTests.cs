@@ -36,6 +36,37 @@ namespace PlaifulSdk.Tests
             Assert.Null(f["event"]);
             Assert.Null(f["generation"]);
             Assert.Null(f["personaOverride"]);
+            Assert.Matches("^[0-9a-f]{32}$", (string)f["turnId"]);
+            Assert.True((bool)f["stream"], "word by word unless the game turns it off");
+        }
+
+        [Fact]
+        public void A_line_keeps_the_games_turn_id_and_can_ask_for_one_piece()
+        {
+            var r = ThespisMessages.SendMessage("vale", "Hi", new ThespisSayOptions
+            {
+                TurnId = "line-7",
+                Stream = false,
+                Extra = new JObject { ["turnId"] = "other", ["stream"] = true },
+            }, "game", "uid-1", 2000);
+            Assert.True(r.Ok, r.ToString());
+            Assert.Equal("line-7", (string)r.Value["turnId"]);
+            Assert.Null(r.Value["stream"]);
+            Assert.NotEqual((string)ThespisMessages.SendMessage("vale", "Hi", null, "game", "uid-1", 0).Value["turnId"],
+                (string)ThespisMessages.SendMessage("vale", "Hi", null, "game", "uid-1", 0).Value["turnId"]);
+            var bad = ThespisMessages.SendMessage("vale", "Hi", new ThespisSayOptions { TurnId = "has space" }, "game", "uid-1", 0);
+            Assert.False(bad.Ok);
+            Assert.Equal(ThespisErrors.InvalidRequest, bad.Error.ServerCode);
+        }
+
+        [Fact]
+        public void The_servers_hourly_line_cap_is_throttled()
+        {
+            var e = ThespisMessages.ErrorFrom(new LiveMessage(JObject.Parse("{\"type\":\"error\",\"code\":\"throttled\",\"error\":\"This player has sent 120 lines\",\"retryAfterS\":61}")));
+            Assert.Equal(PlaifulErrorCode.Throttled, e.Code);
+            Assert.Equal(ThespisErrors.ServerLineCap, e.ServerCode);
+            Assert.Equal(61, (int)e.Details["retryAfterS"]);
+            Assert.Equal(PlaifulErrorCode.Server, ThespisMessages.ErrorFrom(new LiveMessage(JObject.Parse("{\"type\":\"error\",\"error\":\"x\"}"))).Code);
         }
 
         [Fact]
@@ -264,6 +295,25 @@ namespace PlaifulSdk.Tests
             Assert.Single(deltas);
             Assert.Equal(ThespisTurnState.Completed, turn.State);
             Assert.Null(rig.Chat.Current);
+        }
+
+        [Fact]
+        public async Task Frames_tagged_with_another_lines_turn_id_are_ignored_and_complete_reports_the_contract()
+        {
+            var rig = new ChatRig();
+            await rig.Live.Connect();
+            var turn = rig.Chat.Say("vale", "Status?", new ThespisSayOptions { TurnId = "line-1" });
+            Assert.Equal("line-1", turn.TurnId);
+            Assert.Equal("line-1", (string)rig.Lines.Single()["turnId"]);
+            rig.Frame("{\"type\":\"chunk\",\"text\":\"stale \",\"turnId\":\"line-0\",\"personaId\":\"orin\"}");
+            rig.Frame("{\"type\":\"chunk\",\"text\":\"Fine.\",\"turnId\":\"line-1\",\"personaId\":\"vale\"}");
+            rig.Frame("{\"type\":\"complete\",\"fullResponse\":\"stale\",\"turnId\":\"line-0\"}");
+            Assert.False(turn.IsDone, "another line's complete isn't this one's");
+            rig.Frame("{\"type\":\"complete\",\"fullResponse\":\"Fine.\",\"turnId\":\"line-1\",\"contract\":\"0.1\"}");
+            var reply = await turn;
+            Assert.True(reply.Ok, reply.ToString());
+            Assert.Equal("Fine.", reply.Value.StreamedText);
+            Assert.Equal(ContractVersion.Current, ContractVersion.Shared.Last?.Server);
         }
 
         [Fact]

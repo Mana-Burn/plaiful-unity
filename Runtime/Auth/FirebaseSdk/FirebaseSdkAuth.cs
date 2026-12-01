@@ -15,7 +15,7 @@ namespace PlaifulSdk
     /// and token refresh. Compiled only when the <c>PLAIFUL_FIREBASE_SDK</c> scripting define is set; it then replaces the
     /// REST provider as <c>Plaiful.Auth</c>'s default. Written against Firebase Unity SDK 11 to 13 (<c>AuthResult</c>).
     /// </summary>
-    public sealed class FirebaseSdkAuth : IPlaifulAuth
+    public sealed class FirebaseSdkAuth : IPlaifulAuth, ICustomTokenAuth
     {
         private readonly FirebaseWebConfig _config;
         private readonly bool _useDefaultApp;
@@ -126,6 +126,23 @@ namespace PlaifulSdk
             try
             {
                 var result = await _auth.SignInAndRetrieveDataWithCredentialAsync(ToCredential(credential));
+                return Done(result.User, true);
+            }
+            catch (Exception e)
+            {
+                return PlaifulResult<PlaifulUser>.Failure(Map(e));
+            }
+        }
+
+        /// <inheritdoc />
+        public async Task<PlaifulResult<PlaifulUser>> SignInWithCustomTokenAsync(string customToken, string providerId, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(customToken)) throw new ArgumentNullException(nameof(customToken));
+            var ready = await Ready();
+            if (!ready.Ok) return ready.AsFailure<PlaifulUser>();
+            try
+            {
+                var result = await _auth.SignInWithCustomTokenAsync(customToken);
                 return Done(result.User, true);
             }
             catch (Exception e)

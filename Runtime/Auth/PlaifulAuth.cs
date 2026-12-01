@@ -55,13 +55,22 @@ namespace PlaifulSdk
     {
         private readonly GoogleSignInConfig _google;
         private readonly IHttp _http;
+        private readonly PlatformSignInClient _platform;
+        private readonly FirebaseWebConfig _firebase;
 
         /// <summary>Wraps <paramref name="provider"/> (null when the game supplies its own token provider).</summary>
-        public PlaifulAuth(IPlaifulAuth provider, GoogleSignInConfig google = null, IHttp http = null)
+        /// <param name="provider">The sign-in provider.</param>
+        /// <param name="google">The desktop Google OAuth client.</param>
+        /// <param name="http">The transport for the desktop Google sign-in.</param>
+        /// <param name="platform">The platform's Apple and Play Games sign-in on the product's gateway, or null.</param>
+        /// <param name="firebase">The game's Firebase config (its registered mobile apps), or null.</param>
+        public PlaifulAuth(IPlaifulAuth provider, GoogleSignInConfig google = null, IHttp http = null, PlatformSignInClient platform = null, FirebaseWebConfig firebase = null)
         {
             Provider = provider;
             _google = google ?? new GoogleSignInConfig();
             _http = http;
+            _platform = platform;
+            _firebase = firebase;
             if (provider == null) return;
             provider.SignedIn += user => OnMain(() => SignedIn?.Invoke(user));
             provider.UserChanged += user => OnMain(() => UserChanged?.Invoke(user));
@@ -117,6 +126,58 @@ namespace PlaifulSdk
         /// Apple turned on.
         /// </summary>
         public Func<CancellationToken, Task<PlaifulResult<IdpCredential>>> AppleCredentialSource { get; set; }
+
+        /// <summary>
+        /// Gets a Play Games server auth code from the game's Play Games plugin (<c>RequestServerSideAccess</c> with the
+        /// game's web OAuth client id), for <see cref="SignInWithPlayGamesAsync(CancellationToken)"/>. Unset by default.
+        /// </summary>
+        public Func<CancellationToken, Task<PlaifulResult<string>>> PlayGamesAuthCodeSource { get; set; }
+
+        /// <summary>
+        /// Sign in with Apple through Plaiful, for every game (<c>POST /game/auth/apple</c>): the identity token and the raw
+        /// nonce from the game's Apple plugin. A play-first player who does this the first time keeps their uid (the Apple
+        /// account is linked to them); an Apple account that already has a player signs in as that player. Needs the
+        /// game's mobile sign-in settings (the iOS bundle id; CMS: Provider keys, Mobile sign-in).
+        /// </summary>
+        public Task<PlaifulResult<PlaifulUser>> SignInWithAppleAsync(string identityToken, string rawNonce, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(identityToken)) throw new ArgumentNullException(nameof(identityToken));
+            WarnIfBundleIdIsntRegistered();
+            return ThroughPlatform(IdpCredential.AppleProviderId, ct => _platform.ExchangeAppleAsync(identityToken, rawNonce, ct), cancellationToken);
+        }
+
+        /// <summary>Sign in with Apple through Plaiful, with the credential <see cref="AppleCredentialSource"/> gives.</summary>
+        public async Task<PlaifulResult<PlaifulUser>> SignInWithAppleAsync(CancellationToken cancellationToken = default)
+        {
+            if (AppleCredentialSource == null) return await Main(Task.FromResult(NoSource("Apple")));
+            var credential = await AppleCredentialSource(cancellationToken);
+            if (!credential.Ok) return await Main(Task.FromResult(credential.AsFailure<PlaifulUser>()));
+            return await SignInWithAppleAsync(credential.Value.IdToken, credential.Value.Nonce, cancellationToken);
+        }
+
+        /// <summary>
+        /// Sign in with Google Play Games through Plaiful, for every game (<c>POST /game/auth/play-games</c>): the server
+        /// auth code from the game's Play Games plugin. Linking and switching work as in
+        /// <see cref="SignInWithAppleAsync(string, string, CancellationToken)"/>. Needs the game's Play Games OAuth client
+        /// in its mobile sign-in settings.
+        /// </summary>
+        public Task<PlaifulResult<PlaifulUser>> SignInWithPlayGamesAsync(string serverAuthCode, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(serverAuthCode)) throw new ArgumentNullException(nameof(serverAuthCode));
+            return ThroughPlatform(PlatformSignIn.PlayGamesProviderId, ct => _platform.ExchangePlayGamesAsync(serverAuthCode, ct), cancellationToken);
+        }
+
+        /// <summary>Sign in with Play Games through Plaiful, with the code <see cref="PlayGamesAuthCodeSource"/> gives.</summary>
+        public async Task<PlaifulResult<PlaifulUser>> SignInWithPlayGamesAsync(CancellationToken cancellationToken = default)
+        {
+            if (PlayGamesAuthCodeSource == null) return await Main(Task.FromResult(NoSource("PlayGames")));
+            var code = await PlayGamesAuthCodeSource(cancellationToken);
+            if (!code.Ok) return await Main(Task.FromResult(code.AsFailure<PlaifulUser>()));
+            return await SignInWithPlayGamesAsync(code.Value, cancellationToken);
+        }
+
+        /// <summary>The platform's last answer to an Apple or Play Games sign-in (its <c>PreviousUid</c> says the player changed), or null.</summary>
+        public PlatformSignInResult LastPlatformSignIn { get; private set; }
 
         /// <summary>Signs a new anonymous player in (or returns the one signed in).</summary>
         public Task<PlaifulResult<PlaifulUser>> SignInAnonymouslyAsync(CancellationToken cancellationToken = default)
@@ -184,6 +245,30 @@ namespace PlaifulSdk
             return await Main(Provider.LinkAsync(credential.Value, cancellationToken));
         }
 
+        private async Task<PlaifulResult<PlaifulUser>> ThroughPlatform(string providerId, Func<CancellationToken, Task<PlaifulResult<PlatformSignInResult>>> exchange, CancellationToken cancellationToken)
+        {
+            if (Provider == null) return await Main(Task.FromResult(NoProvider()));
+            if (!(Provider is ICustomTokenAuth custom))
+            {
+                return await Main(Task.FromResult(PlaifulResult<PlaifulUser>.Failure(PlaifulError.NotConfigured(
+                    "This sign-in provider can't take a Firebase custom token, so Apple and Play Games sign-in through Plaiful aren't available on it (the REST and Firebase Unity SDK providers can)."))));
+            }
+
+            if (_platform == null) return await Main(Task.FromResult(PlaifulResult<PlaifulUser>.Failure(PlaifulError.NotConfigured("The SDK isn't started: Plaiful.StartAsync sets up the platform's sign-in."))));
+            return await Main(PlatformSignIn.RunAsync(custom, exchange, providerId, r => LastPlatformSignIn = r, cancellationToken));
+        }
+
+        private void WarnIfBundleIdIsntRegistered()
+        {
+            var registered = ConfigValues.Clean(_firebase?.ios?.bundleId);
+            if (registered == null || UnityEngine.Application.platform != UnityEngine.RuntimePlatform.IPhonePlayer) return;
+            if (registered != UnityEngine.Application.identifier)
+            {
+                PlaifulLog.Warning("This build's bundle id (" + UnityEngine.Application.identifier + ") isn't the iOS app registered for the game (" + registered
+                    + "): Apple sign-in checks it. Set the right one in the game's mobile sign-in settings (plaiful sign-in set --ios-bundle-id).");
+            }
+        }
+
         private Func<CancellationToken, Task<PlaifulResult<IdpCredential>>> DefaultGoogleSource()
         {
             if (!GoogleDesktopSignIn.IsSupported) return null;
@@ -213,7 +298,7 @@ namespace PlaifulSdk
         private static PlaifulResult<PlaifulUser> NoSource(string provider)
         {
             return PlaifulResult<PlaifulUser>.Failure(PlaifulError.NotConfigured(
-                "No " + provider + " sign-in on this platform: set Plaiful.Auth." + provider + "CredentialSource to your " + provider + " sign-in plugin's result."));
+                "No " + provider + " sign-in on this platform: set Plaiful.Auth." + provider + (provider == "PlayGames" ? "AuthCodeSource" : "CredentialSource") + " to your " + provider + " sign-in plugin's result."));
         }
 
         private static void OnMain(Action action)

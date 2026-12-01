@@ -19,6 +19,15 @@ namespace PlaifulSdk
         /// <summary>The auth domain, usually <c>{projectId}.firebaseapp.com</c>.</summary>
         public string authDomain;
 
+        /// <summary>
+        /// The game's Android app in its Firebase project (registered at product setup from the game's sign-in
+        /// settings), or empty. Public values.
+        /// </summary>
+        public FirebaseAppConfig android = new FirebaseAppConfig();
+
+        /// <summary>The game's iOS app in its Firebase project, or empty. Its bundle id is what Apple sign-in checks.</summary>
+        public FirebaseAppConfig ios = new FirebaseAppConfig();
+
         /// <summary>True when all three values are set.</summary>
         public bool IsComplete =>
             !string.IsNullOrEmpty(projectId) && !string.IsNullOrEmpty(webApiKey) && !string.IsNullOrEmpty(authDomain);
@@ -26,7 +35,43 @@ namespace PlaifulSdk
         /// <summary>A copy of these values.</summary>
         public FirebaseWebConfig Clone()
         {
-            return new FirebaseWebConfig { projectId = projectId, webApiKey = webApiKey, authDomain = authDomain };
+            return new FirebaseWebConfig
+            {
+                projectId = projectId, webApiKey = webApiKey, authDomain = authDomain,
+                android = (android ?? new FirebaseAppConfig()).Clone(), ios = (ios ?? new FirebaseAppConfig()).Clone(),
+            };
+        }
+    }
+
+    /// <summary>
+    /// One of the game's mobile apps in its Firebase project (the client config's <c>firebase.apps.android</c> or
+    /// <c>firebase.apps.ios</c>): public values that ship in every build.
+    /// </summary>
+    [Serializable]
+    public sealed class FirebaseAppConfig
+    {
+        /// <summary>The Firebase app id, for example <c>1:123:ios:abc</c>.</summary>
+        public string appId;
+
+        /// <summary>The Android package name or the iOS bundle id the app is registered with.</summary>
+        public string bundleId;
+
+        /// <summary>The app's own API key (public), or empty.</summary>
+        public string apiKey;
+
+        /// <summary>True when the app is registered.</summary>
+        public bool IsRegistered => ConfigValues.Clean(appId) != null;
+
+        /// <summary>A copy.</summary>
+        public FirebaseAppConfig Clone()
+        {
+            return new FirebaseAppConfig { appId = appId, bundleId = bundleId, apiKey = apiKey };
+        }
+
+        /// <summary>A cleaned copy (values trimmed, placeholders removed).</summary>
+        public FirebaseAppConfig Normalized()
+        {
+            return new FirebaseAppConfig { appId = ConfigValues.Clean(appId), bundleId = ConfigValues.Clean(bundleId), apiKey = ConfigValues.Clean(apiKey) };
         }
     }
 
@@ -146,6 +191,8 @@ namespace PlaifulSdk
                     projectId = ConfigValues.Clean(fb.projectId),
                     webApiKey = ConfigValues.Clean(fb.webApiKey),
                     authDomain = ConfigValues.Clean(fb.authDomain),
+                    android = (fb.android ?? new FirebaseAppConfig()).Normalized(),
+                    ios = (fb.ios ?? new FirebaseAppConfig()).Normalized(),
                 },
             };
         }

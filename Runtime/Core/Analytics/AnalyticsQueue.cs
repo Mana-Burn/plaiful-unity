@@ -516,6 +516,7 @@ namespace PlaifulSdk
                 response = HttpResponse.Failed(e.Message);
             }
 
+            ContractVersion.Shared.Observe(response); // the ingest route says the contract version too
             _lastSendMs = NowMs();
             lock (_rows) _diagnostics.Requests++;
             var status = response.Status;

@@ -1,0 +1,240 @@
+{
+  "fixture": "contract-version",
+  "contract": "0.1",
+  "about": "Every game response says the contract version (X-Plaiful-Contract) and, after a breaking release, the deprecated ones (X-Plaiful-Contract-Deprecated). The client sends its own on every call, reads the server's on every answer (errors too), and warns the developer once when the server's major is ahead and once when its own version is deprecated; a newer minor is only additions and says nothing. Calls never fail for it.",
+  "sources": [
+    "lambda/shared/contract-version.json (current, deprecated)",
+    "lambda/shared/contract-version.js, lambda/shared/contract_version.py (the headers, one place per runtime)",
+    "game-client-integration.md: Contract version"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "records.get",
+        "agent": "crew-portraits",
+        "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11"
+      },
+      {
+        "op": "contract"
+      },
+      {
+        "op": "records.get",
+        "agent": "crew-portraits",
+        "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11"
+      },
+      {
+        "op": "contract"
+      },
+      {
+        "op": "records.get",
+        "agent": "crew-portraits",
+        "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11"
+      },
+      {
+        "op": "contract"
+      },
+      {
+        "op": "records.get",
+        "agent": "crew-portraits",
+        "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11"
+      },
+      {
+        "op": "contract"
+      },
+      {
+        "op": "records.get",
+        "agent": "crew-portraits",
+        "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11"
+      },
+      {
+        "op": "contract"
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/crew-portraits/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+          "name": "Rust Hound"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/crew-portraits/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+          "X-Plaiful-Contract": "0.2"
+        },
+        "body": {
+          "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+          "name": "Rust Hound"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/crew-portraits/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+          "X-Plaiful-Contract": "1.0"
+        },
+        "body": {
+          "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+          "name": "Rust Hound"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/crew-portraits/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        }
+      },
+      "response": {
+        "status": 404,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+          "X-Plaiful-Contract": "1.0"
+        },
+        "body": {
+          "error": "Record not found"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/crew-portraits/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+          "X-Plaiful-Contract": "1.1",
+          "X-Plaiful-Contract-Deprecated": "0.1"
+        },
+        "body": {
+          "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+          "name": "Rust Hound"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true
+      },
+      {
+        "client": "0.1",
+        "server": "0.1",
+        "status": "current",
+        "warnings": 0
+      },
+      {
+        "ok": true
+      },
+      {
+        "client": "0.1",
+        "server": "0.2",
+        "status": "server_newer",
+        "warnings": 0
+      },
+      {
+        "ok": true
+      },
+      {
+        "client": "0.1",
+        "server": "1.0",
+        "status": "major_ahead",
+        "warnings": 1
+      },
+      {
+        "ok": false,
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "client": "0.1",
+        "server": "1.0",
+        "status": "major_ahead",
+        "warnings": 1
+      },
+      {
+        "ok": true
+      },
+      {
+        "client": "0.1",
+        "server": "1.1",
+        "status": "deprecated",
+        "warnings": 2,
+        "deprecated": [
+          "0.1"
+        ]
+      }
+    ]
+  }
+}

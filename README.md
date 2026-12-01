@@ -8,6 +8,9 @@ Plaiful** signs you in, writes the settings and checks the setup.
 
 Unity 2021.3 (from 2021.3.45f2), 2022.3 LTS and Unity 6. Apache-2.0.
 
+Version 0.6.0. It implements client contract 0.1. What's in each version, and what's proven so far, is at the end
+([What's in each version](#whats-in-each-version-and-whats-next), [What's proven](#whats-proven-and-what-isnt)).
+
 ## Install
 
 In Unity, **Window › Package Manager › + › Add package from git URL**, and paste:
@@ -16,8 +19,8 @@ In Unity, **Window › Package Manager › + › Add package from git URL**, and
 https://github.com/Mana-Burn/plaiful-unity.git
 ```
 
-Pin a version by adding a tag, for example `https://github.com/Mana-Burn/plaiful-unity.git#v0.5.0`. Or add it to
-`Packages/manifest.json`:
+The URL alone gets the newest `main`. To stay on one version, add its tag, for example
+`https://github.com/Mana-Burn/plaiful-unity.git#v0.6.0`. Or add it to `Packages/manifest.json`:
 
 ```json
 "com.plaiful.sdk": "https://github.com/Mana-Burn/plaiful-unity.git"
@@ -143,6 +146,10 @@ reads the balance and claims a quest.
   never retried automatically, except the ones the server records once (wallet claims, spends and reports, a THESPIS
   memory reset). A `401` refreshes the player's token once and retries once.
 - Calls complete on Unity's main thread, so code that awaits on the main thread continues there.
+- **The contract version.** Every call sends `X-Plaiful-Contract` (the version this SDK implements, `ContractVersion.Current`)
+  and reads the server's from the answer. The SDK warns once in the console when the server's major is ahead of its
+  own, and once when the server lists its version as deprecated (`X-Plaiful-Contract-Deprecated`): update the SDK then.
+  Calls never fail for it. `ContractVersion.Shared.Last` is the latest answer; `ContractVersion.Check` compares two.
 
 ### Records
 
@@ -182,6 +189,15 @@ The player is a Firebase account in **your product's own** Firebase project, and
   `ServerCode == FirebaseAuthErrors.CredentialInUse`: offer `SignInWithGoogleAsync()` (that player replaces this
   one). `LinkAppleAsync()` takes the ID token and raw nonce from your Sign in with Apple plugin through
   `Plaiful.Auth.AppleCredentialSource`; `LinkAsync(IdpCredential)` takes any provider's token you already have.
+- **Apple and Play Games through Plaiful** (phones, any game): `SignInWithAppleAsync(identityToken, rawNonce)` and
+  `SignInWithPlayGamesAsync(serverAuthCode)` take your plugin's token (or set `AppleCredentialSource` /
+  `PlayGamesAuthCodeSource` and call them with no arguments). Plaiful turns it into a sign-in to your Firebase project.
+  The first time, a play-first player keeps their uid; an Apple or Play Games account that already has a player signs
+  in as that player (`Plaiful.Auth.LastPlatformSignIn.PreviousUid` is the one left behind). Your team sets the game's
+  mobile sign-in once, in the CMS (Provider keys › Mobile sign-in) or with `plaiful sign-in set` (the Firebase
+  service account, the bundle ids, the Play Games OAuth client). Plaiful then registers the Android and iOS apps in
+  your Firebase project; `plaiful env` brings their ids into the config. Until then the call fails as `not_configured` and its `ServerCode` names what's missing. The REST and
+  Firebase Unity SDK providers do it; WebGL doesn't.
 - **Events**: `Plaiful.Auth.SignedIn` and `UserChanged` (null on sign-out), on the main thread. Signing an anonymous
   player out loses them for good.
 
@@ -191,7 +207,7 @@ Which provider runs:
 |---|---|---|
 | Editor, Windows, macOS, Linux | `FirebaseRestAuth` (Firebase Auth's REST API) | `GoogleDesktopSignIn`: the browser, PKCE and a loopback redirect, through the Desktop OAuth client in **Window › Plaiful › Player sign-in** |
 | WebGL | `FirebaseJsAuth` (`PlaifulFirebase.jslib`, the Firebase JS SDK from gstatic) | A popup (it opens on the next click if the browser blocks it). The game's host must be in Firebase's Authorized domains |
-| iOS, Android | `FirebaseRestAuth` | Set `Plaiful.Auth.GoogleCredentialSource` to your Google Sign-In plugin's ID token |
+| iOS, Android | `FirebaseRestAuth` | Set `Plaiful.Auth.GoogleCredentialSource` to your Google Sign-In plugin's ID token. Apple and Play Games: `SignInWithAppleAsync`, `SignInWithPlayGamesAsync` |
 | With the Firebase Unity SDK | `FirebaseSdkAuth`, when the `PLAIFUL_FIREBASE_SDK` scripting define is set | `GoogleCredentialSource`, as on mobile |
 
 What each game's Firebase project needs: **Anonymous** and **Google** turned on (Authentication › Sign-in method);
@@ -252,7 +268,9 @@ with `bad_request` and server code `invalid_request`: nothing is sent.
 - **Handshake:** `authenticate` with the product, the uid and the player's real ID token. `invalid_token` or
   `auth_token_required` refreshes the token once and authenticates again; `not_approved` (show the access screen) and
   `access_not_configured` (a setup error) stop it: the state is `Refused`, `AuthFailed` says why, and it isn't
-  retried.
+  retried. The server is adding a check of the token and the product on every game's socket (it only logs today).
+  Once it enforces, `product_required` and `player_mismatch` (`LiveAuthErrors`) stop it too. The SDK already sends
+  what that check needs.
 - **Keeping it up:** a `ping` every 300 s; no `pong` within 30 s, or the socket closing, reconnects with backoff (1 s
   doubling to 30 s), authenticates again and re-sends the last `reportState`. Regaining focus pings at once.
 - **State:** `ReportState(GameStates.Traveling, activeQuestIds)` on every game-state change. OVID checks for pushes
@@ -282,7 +300,10 @@ game Firebase project is recorded.
   `State` is its mood and tension; `TaskJudgment` covers a guided task's steps (`task.MarkCovered(judgment)`, and send
   the task again every turn). `NarrateAsync(personaId, worldEvent)` lets the character react to something that
   happened.
-- **One line at a time:** replies aren't tagged with their character, so lines wait their turn. `turn.Cancel()` gives
+- **Word by word:** the reply streams in as the character writes it (`ThespisSayOptions.Stream`, on by default; off
+  gets it in one piece). `TextReset` means the character stopped to check something: clear and keep appending.
+- **One line at a time:** lines wait their turn. Each line has an id (`turn.TurnId`, or `ThespisSayOptions.TurnId`);
+  the server tags every frame of the reply with it, and a frame for another line is ignored. `turn.Cancel()` gives
   one up; one already sent still runs on the server (and stays in the character's memory), and the next line waits for
   its late reply (up to 30 s). No reply within 90 s is `timeout`; a dropped socket fails the line in flight
   (`disconnected`: it may have reached the character).
@@ -290,7 +311,9 @@ game Firebase project is recorded.
   `unauthorized`; `not_approved` fails every line (`forbidden`; show the access screen). The socket stays up for
   pushes after a refused line.
 - **Costs:** every line runs a model call (often two). Cap a line's length (`ThespisClientOptions.MaxMessageChars`,
-  2000 by default) and the lines a session may send (`MaxLinesPerSession`); the server has no cap per game yet.
+  2000 by default) and the lines a session may send (`MaxLinesPerSession`). The server also caps a player's lines per
+  hour; once that cap is switched on, a line over it fails with `throttled` (`ThespisErrors.ServerLineCap`; its
+  `Error.Details["retryAfterS"]` says when to try again).
 - **New game:** `ResetMemoryAsync("vale", "orin")` makes characters forget the player (`404 thespis_not_provisioned`
   when THESPIS isn't on for the product).
 - **On the player's machine:** with `ThespisSayOptions.LocalRelease` (a release registered for players) and a
@@ -304,7 +327,9 @@ declaration picks an option, every route answers `409` (`WalletErrors.IsWrongWal
 
 - **`wallet: "platform"`** (Plaiful keeps balances): `GetAsync()` for the kinds and balances (show these, never your own
   copy), `GetHistoryAsync()`, `ClaimAsync(questId, bonus: completedBonusSteps)` after the quest's resolution (the
-  server prices it exactly as its `rewards` says and pays it once; a second claim is `AlreadyClaimed`),
+  server prices it exactly as its `rewards` says and pays it once; a second claim is `AlreadyClaimed`; every claim names
+  its completion with an `instance_id`, made for you unless you pass your own, so a retry never pays a repeatable quest
+  twice). This is the reward claim for every game; Mana Burn's `/game/reward/claim` isn't in the SDK.
   `SpendAsync("scrap", 30, "shop")` (a new idempotency key per purchase; keep a `WalletSpendRequest` to retry it with
   the same key; `WalletErrors.IsInsufficient` when short: nothing was spent).
 - **`wallet: "game"`** (your game keeps balances): `ReportAsync(entries)` with each earn or spend
@@ -313,7 +338,8 @@ declaration picks an option, every route answers `409` (`WalletErrors.IsWrongWal
 - **Offline:** `QueueClaim(questId)` and `QueueReport(entries)` keep the call on disk and send it when they can (after
   sign-in, on focus, or `FlushAsync()`); `QueuedClaimPaid` says when a kept claim was paid. They're kept per player and
   only sent for that player. Spends aren't queued: a purchase needs the server's answer. A repeatable quest is paid at
-  most once per cooldown window, counted when the claim arrives.
+  its own pace (up to `max_per_cycle` per cooldown window), counted when the claim arrives; a kept claim keeps its
+  `instance_id`, so it's paid once even if it's sent in a later window.
 
 ### Analytics
 
@@ -334,7 +360,33 @@ seconds or at 20 events, on focus loss and on quit, and kept through outages; `4
 | **In 0.3** | `Plaiful.Live` (the live socket: handshake, heartbeat, reconnect, the router as events, ack and nack, state reports; native and WebGL transports), `Plaiful.Ovid` (the session reads, `/v1/narrative` and npc-offers with the quest checks, quest start, stage and resolution, encounters, lore and the codex, votes, state reports), the Quickstart's third part |
 | **In 0.4** | `Plaiful.Thespis` (lines to characters over the live socket: streamed replies, deltas, mood, guided tasks, cancellation, refusals, local generation; memory reset), `Plaiful.Wallet` (balances, history, quest claims, spends, reports; the offline outbox), the Quickstart's fourth part |
 | **In 0.5** | `plaiful init` writing the config for a Unity repo and the editor importing it, the prod guard for CI, the conformance suite, CI (dotnet, and EditMode on 2021.3, 2022.3 and 6), the WebGL quickstart proven in a browser, fixes for 2021.3 WebGL and iOS builds |
-| **U5** | Mana Burn on the SDK |
+| **In 0.6** (not released) | Apple and Play Games sign-in through Plaiful, the game's mobile apps in the config, the contract version read back, THESPIS streaming with turn ids and the server's line cap, a wallet claim that names its completion, two more socket refusals |
+| **U5** | Mana Burn on the SDK. Not started: it waits for Mana Burn's players to move from their email to their Firebase uid, and for Mana Burn's client to send the product and a real token on the socket |
+
+## What's proven, and what isn't
+
+Proven:
+
+- THESPIS, live, on a test game's dev (ShatterDelve).
+- The WebGL quickstart, in a browser, built with Unity 6.
+- The 52 EditMode tests, in Unity 6, in a local project.
+- The dotnet tests and the conformance suite, on every push (GitHub Actions).
+
+Not proven yet:
+
+- The quickstart on Windows, macOS, iOS and Android builds.
+- The EditMode tests on 2021.3 and 2022.3 in CI: those jobs are skipped until the repo has a Unity licence (below).
+- The wallet, live: no game has published a MIDAS declaration with a wallet yet. The conformance suite checks it
+  against a recorded fixture.
+- Apple and Play Games sign-in, and the registration of a game's mobile apps, live.
+
+Parts of 0.6 wait for a platform release that isn't out yet: the Apple and Play Games routes, the mobile apps in the
+config, the contract version on answers, word-by-word THESPIS replies, the line cap and the wallet's `instance_id`
+check. `plaiful sign-in` waits for the next CLI. Until then Apple and Play Games sign-in fail (`not_found` while the
+route isn't there, `not_configured` while the game's settings aren't), THESPIS replies come in one piece, and the
+SDK has no server version to compare. Everything else works today.
+
+Not done: an OpenUPM listing, and a tagged release.
 
 For a coding agent in a Unity game repo, the `CLAUDE.md` to paste is in Plaiful's docs: `plaiful docs read
 unity-client` ("A CLAUDE.md for your Unity repo").
@@ -356,7 +408,7 @@ WebSocket server.
 ### The conformance suite
 
 `Tests~/Conformance/v0.1/` holds the contract as data: one JSON file per scenario (config, the asset URL rule, records,
-the profile, OVID, the live socket, THESPIS, analytics, the wallet). Each names the steps a client takes, every request
+the profile, OVID, the live socket, THESPIS, analytics, the wallet, the contract version). Each names the steps a client takes, every request
 or socket frame it must send, the server's answers (recorded from the server code, or from its golden tests with the
 prose replaced, in `recorded/`), and what the client must end up with. `dotnet test` runs them against a mock server
 (`Tests~/Core.Tests/Conformance`).
@@ -370,7 +422,8 @@ SDK runs them with its own driver. They live here until the platform publishes a
 `.github/workflows/ci.yml` runs the dotnet tests and build on every push and pull request. Its EditMode jobs (Unity
 2021.3.45f2, 2022.3.62f2 and 6000.3.9f1, through GameCI) need a Unity licence in the repo's Actions secrets:
 `UNITY_EMAIL`, `UNITY_PASSWORD`, and `UNITY_LICENSE` (the contents of a Personal licence's `.ulf` file) or
-`UNITY_SERIAL` (a Pro serial). Without them those jobs are skipped, and the run says so.
+`UNITY_SERIAL` (a Pro serial). Without them those jobs are skipped, and the run says so. The repo has none yet, so
+only the dotnet job runs.
 
 ### Unity tests
 

@@ -335,7 +335,22 @@ namespace PlaifulSdk
         private static FirebaseWebConfig FirebaseFrom(JObject o)
         {
             if (o == null) return null;
-            return FirebaseFrom(NonEmpty(o["projectId"]), NonEmpty(o["apiKey"]) ?? NonEmpty(o["webApiKey"]), NonEmpty(o["authDomain"]));
+            var fb = FirebaseFrom(NonEmpty(o["projectId"]), NonEmpty(o["apiKey"]) ?? NonEmpty(o["webApiKey"]), NonEmpty(o["authDomain"]));
+            if (fb == null) return null;
+            // The game's mobile apps in its Firebase project (PLAI-246): firebase.apps.android / .ios.
+            if (o["apps"] is JObject apps)
+            {
+                fb.android = AppFrom(apps["android"] as JObject, "packageName");
+                fb.ios = AppFrom(apps["ios"] as JObject, "bundleId");
+            }
+
+            return fb;
+        }
+
+        private static FirebaseAppConfig AppFrom(JObject o, string idField)
+        {
+            if (o == null) return new FirebaseAppConfig();
+            return new FirebaseAppConfig { appId = NonEmpty(o["appId"]), bundleId = NonEmpty(o[idField]) ?? NonEmpty(o["bundleId"]), apiKey = NonEmpty(o["apiKey"]) };
         }
 
         private static FirebaseWebConfig FirebaseFrom(string projectId, string apiKey, string authDomain)

@@ -41,8 +41,9 @@ namespace PlaifulSdk
     }
 
     /// <summary>
-    /// THESPIS chat over the live socket, independent of the engine: one line in flight per connection (replies aren't
-    /// tagged with their character, so each waits for the last one's <c>complete</c> or <c>error</c>), a line held
+    /// THESPIS chat over the live socket, independent of the engine: one line in flight per connection (each waits for
+    /// the last one's <c>complete</c> or <c>error</c>; a frame tagged with another line's <c>turnId</c> is ignored), the
+    /// reply word by word unless <see cref="ThespisSayOptions.Stream"/> is off, a line held
     /// while the socket reconnects, the streamed <c>status</c> / <c>chunk</c> / <c>complete</c> frames assembled into a
     /// <see cref="ThespisTurn"/>, <c>auth_error</c> mapped to the turn (a line refused with <c>auth_required</c> waits
     /// for the socket's fresh handshake and goes once more), and local generation (<c>localGenerate</c> answered with
@@ -124,6 +125,7 @@ namespace PlaifulSdk
             }
 
             LinesAccepted++;
+            turn.TurnId = (string)built.Value["turnId"];
             var job = new Job(turn, built.Value, options.LocalRelease != null, options.Timeout ?? _options.TurnTimeout);
             turn.SetCancel(() => _post(() => Cancel(job)));
             if (cancellationToken.CanBeCanceled) job.CancelRegistration = cancellationToken.Register(() => _post(() => Cancel(job)));
@@ -202,6 +204,15 @@ namespace PlaifulSdk
         {
             var job = _current;
             if (job == null || m?.Type == null) return;
+            // A frame for another line (the server tags each frame with the line's turnId) isn't this turn's. The local
+            // job's own frames carry its id instead.
+            var frameTurn = m.Str("turnId");
+            if (frameTurn != null && m.Type != LiveMessageTypes.LocalGenerate && m.Type != LiveMessageTypes.LocalDeclined
+                && job.Turn.TurnId != null && frameTurn != job.Turn.TurnId && frameTurn != job.LocalTurnId)
+            {
+                return;
+            }
+
             switch (m.Type)
             {
                 case LiveMessageTypes.Status:
@@ -232,6 +243,7 @@ namespace PlaifulSdk
                         break;
                     }
 
+                    ContractVersion.Shared.Observe(m.Str("contract"), m.Str("contractDeprecated")); // the game contract version
                     var reply = new ThespisReply(job.Turn.PersonaId, job.Turn.SituationId, m.Raw, job.Turn.Text, job.Delta);
                     var final = ThespisDelta.FromFrame(m.Raw);
                     if (final != null) job.Turn.OnDelta(final);
@@ -328,6 +340,7 @@ namespace PlaifulSdk
         {
             var turnId = m.Str("turnId");
             if (string.IsNullOrEmpty(turnId)) return;
+            job.LocalTurnId = turnId;
             if (job.Abandoned || !job.Local || job.FellBack || job.LocalRunning || _options.LocalGenerator == null)
             {
                 Session.Send(ThespisMessages.LocalGenerateResult(turnId, LocalGenerateReply.Fail(job.Abandoned ? "cancelled" : "no_runtime")));
@@ -544,6 +557,8 @@ namespace PlaifulSdk
             public bool FellBack { get; set; }
 
             public bool LocalRunning { get; set; }
+
+            public string LocalTurnId { get; set; }
 
             public CancellationTokenSource LocalCancel { get; set; }
 

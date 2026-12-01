@@ -32,6 +32,12 @@ namespace PlaifulSdk
         /// </summary>
         public bool SendContractHeader { get; set; } = true;
 
+        /// <summary>
+        /// Reads the contract version on every answer and warns once when the SDK should be updated. Defaults to
+        /// <see cref="ContractVersion.Shared"/>.
+        /// </summary>
+        public ContractWatch Contract { get; set; }
+
         /// <summary>Waits between retries. Defaults to <see cref="Task.Delay(TimeSpan, CancellationToken)"/>.</summary>
         public Func<TimeSpan, CancellationToken, Task> Delay { get; set; }
 
@@ -67,6 +73,9 @@ namespace PlaifulSdk
 
         /// <summary>The token provider used for authenticated calls. Null until the game signs a player in.</summary>
         public ITokenProvider Tokens { get; set; }
+
+        /// <summary>The watch every answer's contract version goes to (<see cref="ContractWatch.Last"/> is the latest).</summary>
+        public ContractWatch Contract => _options.Contract ?? ContractVersion.Shared;
 
         /// <summary>GETs a URL and parses the JSON body.</summary>
         public Task<PlaifulResult<JToken>> GetJsonAsync(string url, AuthMode auth = AuthMode.Required, CancellationToken cancellationToken = default)
@@ -171,6 +180,7 @@ namespace PlaifulSdk
 
                 if (cancellationToken.IsCancellationRequested) return PlaifulResult<HttpResponse>.Failure(PlaifulError.Cancelled());
                 response = response ?? HttpResponse.Failed("no response");
+                Contract.Observe(response);
 
                 // A rejected token: refresh it once and try again. A second 401 is reported.
                 if (auth == AuthMode.Required && !refreshed && response.Status == 401)

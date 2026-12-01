@@ -27,6 +27,12 @@ namespace PlaifulSdk
         /// <summary>The game's own cap on lines per session (<see cref="ThespisChatOptions.MaxLinesPerSession"/>).</summary>
         public const string LineCap = "line_cap";
 
+        /// <summary>
+        /// The server's cap on a player's lines per hour (an <c>error</c> frame with <c>code: "throttled"</c> and
+        /// <c>retryAfterS</c>): <see cref="PlaifulErrorCode.Throttled"/>.
+        /// </summary>
+        public const string ServerLineCap = "throttled";
+
         /// <summary>A local turn the server dropped, with no fallback to the server.</summary>
         public const string LocalDeclined = "local_declined";
 
@@ -61,7 +67,7 @@ namespace PlaifulSdk
         private static readonly HashSet<string> Reserved = new HashSet<string>(StringComparer.Ordinal)
         {
             "action", "engineId", "product", "playerId", "userId", "personaId", "situationId", "message", "event",
-            "liveState", "situationOverride", "personaOverride", "freshContext", "generation", "release",
+            "liveState", "situationOverride", "personaOverride", "freshContext", "generation", "release", "turnId", "stream",
         };
 
         /// <summary>True for a persona or situation id the server accepts: 1 to 64 letters, digits, <c>_</c> or <c>-</c>.</summary>
@@ -72,7 +78,9 @@ namespace PlaifulSdk
 
         /// <summary>
         /// <c>{ action: "sendMessage", engineId: "thespis", product, personaId, situationId?, userId, message, event?,
-        /// liveState?, situationOverride?, freshContext?, generation?, release? }</c>, or the reason it can't be sent.
+        /// liveState?, situationOverride?, freshContext?, generation?, release?, turnId, stream? }</c>, or the reason it
+        /// can't be sent. <c>turnId</c> is <see cref="ThespisSayOptions.TurnId"/>, or a new one; every frame of the reply
+        /// carries it back. <c>stream: true</c> (<see cref="ThespisSayOptions.Stream"/>) asks for the reply word by word.
         /// </summary>
         /// <param name="personaId">The character.</param>
         /// <param name="message">The player's line (empty for a world event with <see cref="ThespisSayOptions.Event"/>).</param>
@@ -85,6 +93,7 @@ namespace PlaifulSdk
             options = options ?? new ThespisSayOptions();
             if (!IsValidId(personaId)) return Fail("personaId must be 1 to 64 letters, digits, _ or - (the id your team gave the character).");
             if (options.SituationId != null && !IsValidId(options.SituationId)) return Fail("situationId must be 1 to 64 letters, digits, _ or -.");
+            if (options.TurnId != null && !IsValidId(options.TurnId)) return Fail("TurnId must be 1 to 64 letters, digits, _ or -.");
             message = message ?? string.Empty;
             if (message.Trim().Length == 0 && string.IsNullOrWhiteSpace(options.Event)) return Fail("A line needs the player's words, or an Event (narration) for the character to react to.");
             if (maxMessageChars > 0 && message.Length > maxMessageChars) return Fail("The line is " + message.Length + " characters; the game's cap is " + maxMessageChars + ".");
@@ -128,6 +137,8 @@ namespace PlaifulSdk
             if (options.LiveState != null) o["liveState"] = options.LiveState.ToJson();
             if (options.SituationOverride != null && options.SituationOverride.Type != JTokenType.Null) o["situationOverride"] = options.SituationOverride.DeepClone();
             if (options.FreshContext) o["freshContext"] = true;
+            o["turnId"] = options.TurnId ?? NewTurnId();
+            if (options.Stream) o["stream"] = true;
             if (options.LocalRelease != null)
             {
                 o["generation"] = "local";
@@ -183,7 +194,16 @@ namespace PlaifulSdk
         public static PlaifulError ErrorFrom(LiveMessage frame)
         {
             var text = frame?.Str("error") ?? frame?.Str("message") ?? "THESPIS couldn't answer.";
-            return new PlaifulError(PlaifulErrorCode.Server, 0, frame?.Str("code") ?? ThespisErrors.ServerError, text, frame?.Raw);
+            var code = frame?.Str("code") ?? ThespisErrors.ServerError;
+            // The server's hourly cap on the player's lines: wait retryAfterS, don't send the line again at once.
+            var kind = code == ThespisErrors.ServerLineCap ? PlaifulErrorCode.Throttled : PlaifulErrorCode.Server;
+            return new PlaifulError(kind, 0, code, text, frame?.Raw);
+        }
+
+        /// <summary>A new turn id: 32 hex digits.</summary>
+        public static string NewTurnId()
+        {
+            return Guid.NewGuid().ToString("N");
         }
 
         private static PlaifulResult<JObject> Fail(string message)

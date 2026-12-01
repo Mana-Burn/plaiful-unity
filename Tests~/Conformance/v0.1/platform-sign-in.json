@@ -1,0 +1,157 @@
+{
+  "fixture": "platform-sign-in",
+  "contract": "0.1",
+  "about": "Apple and Play Games sign-in through Plaiful, for every game (PLAI-246): the platform's token goes to the product's gateway with the signed-in player's ID token when there is one (a first sign-in links to that player, who keeps their uid); an identity that already has an account answers that account and the player before as previous_uid; nobody signed in sends no token; a game without its sign-in settings answers 503 naming what's missing, reported as not configured and never retried.",
+  "sources": [
+    "lambda/functions/product-auth/lambda_function.js: POST /game/auth/apple, POST /game/auth/play-games",
+    "lambda/functions/product-auth/identity.js: resolvePlayer (link to the signed-in player, else the identity's account)",
+    "docs/system/product/PRODUCT_FIREBASE_AUTH.md: Mobile sign-in"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "auth.apple",
+        "identityToken": "apple-identity-token-1",
+        "nonce": "raw-nonce-1"
+      },
+      {
+        "op": "auth.apple",
+        "identityToken": "apple-identity-token-2"
+      },
+      {
+        "op": "auth.playGames",
+        "serverAuthCode": "play-server-auth-code-1",
+        "signedOut": true
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "{apiBaseUrl}/game/auth/apple",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "identity_token": "apple-identity-token-1",
+          "nonce": "raw-nonce-1"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Plaiful-Contract": "0.1"
+        },
+        "body": {
+          "success": true,
+          "product": "roadforge",
+          "provider": "apple.com",
+          "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+          "custom_token": "custom-token-for-the-player",
+          "new_user": false,
+          "linked": true
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{apiBaseUrl}/game/auth/apple",
+        "headers": {
+          "Authorization": "Bearer {idToken}"
+        },
+        "body": {
+          "identity_token": "apple-identity-token-2",
+          "nonce": "$absent"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "success": true,
+          "product": "roadforge",
+          "provider": "apple.com",
+          "uid": "aNother8PlayerUid0000000000a",
+          "custom_token": "custom-token-for-the-other-account",
+          "new_user": false,
+          "linked": false,
+          "previous_uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{apiBaseUrl}/game/auth/play-games",
+        "headers": {
+          "Authorization": "$absent"
+        },
+        "body": {
+          "server_auth_code": "play-server-auth-code-1"
+        }
+      },
+      "response": {
+        "status": 503,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "success": false,
+          "code": "play_games_not_configured",
+          "error": "roadforge has no Play Games OAuth client: add it (plaiful sign-in set --play-games-client-id <id> --play-games-client-secret <secret>)"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+        "provider": "apple.com",
+        "linked": true,
+        "newUser": false,
+        "previousUid": "$absent",
+        "hasCustomToken": true
+      },
+      {
+        "ok": true,
+        "uid": "aNother8PlayerUid0000000000a",
+        "linked": false,
+        "previousUid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2"
+      },
+      {
+        "ok": false,
+        "code": "not_configured",
+        "serverCode": "play_games_not_configured",
+        "status": 503
+      }
+    ]
+  }
+}

@@ -74,6 +74,9 @@ namespace PlaifulSdk
         /// <summary>The character.</summary>
         public string PersonaId { get; }
 
+        /// <summary>This line's id (sent as <c>turnId</c>; the server tags every frame of the reply with it). Null until sent.</summary>
+        public string TurnId { get; internal set; }
+
         /// <summary>The situation, or null.</summary>
         public string SituationId { get; }
 

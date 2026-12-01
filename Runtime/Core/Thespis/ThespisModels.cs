@@ -35,6 +35,15 @@ namespace PlaifulSdk
         /// <summary>How long to wait for the reply; null uses <see cref="ThespisChatOptions.TurnTimeout"/>.</summary>
         public TimeSpan? Timeout { get; set; }
 
+        /// <summary>
+        /// The reply word by word as the character writes it (<see cref="ThespisTurn.Chunk"/>, and
+        /// <see cref="ThespisTurn.TextReset"/> when it starts again). Default true; false gets it in one piece.
+        /// </summary>
+        public bool Stream { get; set; } = true;
+
+        /// <summary>This line's id (1 to 64 letters, digits, <c>_</c> or <c>-</c>); null makes one. Every frame of the reply carries it.</summary>
+        public string TurnId { get; set; }
+
         /// <summary>Other fields THESPIS accepts, sent as they are (the SDK's own fields win; never <c>personaOverride</c>).</summary>
         public JObject Extra { get; set; }
     }

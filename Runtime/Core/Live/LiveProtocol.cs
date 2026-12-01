@@ -96,6 +96,15 @@ namespace PlaifulSdk
         /// <summary>The product is gated but has no Firebase project recorded in this environment (a setup error).</summary>
         public const string AccessNotConfigured = "access_not_configured";
 
+        /// <summary>
+        /// The handshake named no product and its token didn't tell one (once the server's socket check enforces). The
+        /// SDK always sends the config's product, so this means the config has none: a setup error.
+        /// </summary>
+        public const string ProductRequired = "product_required";
+
+        /// <summary>The handshake's player id isn't the token's uid (once the server's socket check enforces): a client bug.</summary>
+        public const string PlayerMismatch = "player_mismatch";
+
         /// <summary>A chat message before a verified handshake: authenticate again with a fresh token.</summary>
         public const string AuthRequired = "auth_required";
 

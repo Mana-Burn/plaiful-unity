@@ -154,6 +154,17 @@ namespace PlaifulSdk
             return SendAsync(Json(Toolkit("accounts:signInWithIdp"), BuildSignInWithIdpBody(credential, linkToIdToken, _options.RequestUri)), ReadSignIn, cancellationToken);
         }
 
+        /// <summary>
+        /// <c>accounts:signInWithCustomToken</c>: signs in the uid a Firebase custom token names (the platform's Apple
+        /// and Play Games sign-in, <see cref="PlatformSignInClient"/>, hand one back).
+        /// </summary>
+        public Task<PlaifulResult<FirebaseTokens>> SignInWithCustomTokenAsync(string customToken, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(customToken)) throw new ArgumentNullException(nameof(customToken));
+            var body = new JObject { ["token"] = customToken, ["returnSecureToken"] = true };
+            return SendAsync(Json(Toolkit("accounts:signInWithCustomToken"), body), ReadSignIn, cancellationToken);
+        }
+
         /// <summary><c>accounts:lookup</c>: the account behind an ID token (its <c>users[0]</c>).</summary>
         public Task<PlaifulResult<JObject>> LookupAsync(string idToken, CancellationToken cancellationToken = default)
         {

@@ -1,7 +1,7 @@
 {
   "fixture": "wallet-claim",
   "contract": "0.1",
-  "about": "The product wallet (wallet: platform): the balances, a quest paid once (a second claim is already_claimed and grants nothing), and a spend refused for want of funds (402 insufficient: nothing spent).",
+  "about": "The product wallet (wallet: platform): the balances, a quest paid once (a second claim is already_claimed and grants nothing; every claim names its completion with an instance_id, made by the client when the game gives none), and a spend refused for want of funds (402 insufficient: nothing spent).",
   "sources": [
     "lambda/functions/product-wallet/lambda_function.js: GET /game/wallet, POST /game/wallet/claim, POST /game/wallet/spend",
     "lambda/shared/midas/product-ledger.js (402 insufficient)",
@@ -95,7 +95,7 @@
         },
         "body": {
           "quest_id": "638ceedc-cf5d-4718-a36d-f28bece36a3a",
-          "instance_id": "$absent"
+          "instance_id": "$any"
         }
       },
       "response": {

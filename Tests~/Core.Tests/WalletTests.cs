@@ -20,6 +20,11 @@ namespace PlaifulSdk.Tests
             Assert.Equal("run-3", (string)r.Value["instance_id"]);
             Assert.Equal(new[] { "n4", "n7" }, r.Value["bonus"].ToObject<string[]>());
             Assert.Null(WalletRequests.Claim("q-12").Value["bonus"]);
+            // No instance_id given: one is made per claim body, so its retries are one completion (a repeatable quest
+            // pays it once, in any window).
+            var made = (string)WalletRequests.Claim("q-12").Value["instance_id"];
+            Assert.Matches("^c_[A-Za-z0-9_.:-]{1,62}$", made);
+            Assert.NotEqual(made, (string)WalletRequests.Claim("q-12").Value["instance_id"]);
             Assert.False(WalletRequests.Claim("").Ok);
             Assert.False(WalletRequests.Claim("q 12").Ok);
             Assert.False(WalletRequests.Claim("q-12", "bad instance!").Ok);
@@ -110,7 +115,10 @@ namespace PlaifulSdk.Tests
             Assert.Equal(40, first.Value.Granted["scrap"]);
             Assert.False(first.Value.AlreadyClaimed);
             Assert.Equal(160, first.Value.Balances["scrap"]);
-            Assert.Equal("{\"quest_id\":\"q-12\",\"bonus\":[\"n4\"]}", Encoding.UTF8.GetString(http.Requests[0].Body));
+            var sent = JObject.Parse(Encoding.UTF8.GetString(http.Requests[0].Body));
+            Assert.Equal("q-12", (string)sent["quest_id"]);
+            Assert.Equal(new[] { "n4" }, sent["bonus"].ToObject<string[]>());
+            Assert.StartsWith("c_", (string)sent["instance_id"]); // made for this completion
             Assert.Equal("https://api.example.com/dev/game/wallet/claim", http.Requests[0].Url);
             var second = await c.ClaimAsync("q-12");
             Assert.True(second.Value.AlreadyClaimed);
@@ -198,6 +206,7 @@ namespace PlaifulSdk.Tests
                 var box = Outbox(offline, new FileWalletOutboxStore(path));
                 Assert.True(box.QueueClaim("q-12").Ok);
                 var first = await box.FlushAsync();
+                var instance = (string)JObject.Parse(Encoding.UTF8.GetString(offline.Requests[0].Body))["instance_id"];
                 Assert.Equal(0, first.Sent);
                 Assert.Equal(1, first.Remaining);
                 Assert.Equal(PlaifulErrorCode.Network, first.StoppedBy.Code);
@@ -214,7 +223,8 @@ namespace PlaifulSdk.Tests
                 Assert.Equal(1, second.Sent);
                 Assert.Equal(0, second.Remaining);
                 Assert.Equal(40, paid.Granted["scrap"]);
-                Assert.Equal("{\"quest_id\":\"q-12\"}", Encoding.UTF8.GetString(online.Requests[0].Body));
+                // The same completion after the restart: its instance_id was kept, so the server pays it once.
+                Assert.Equal("{\"quest_id\":\"q-12\",\"instance_id\":\"" + instance + "\"}", Encoding.UTF8.GetString(online.Requests[0].Body));
                 Assert.False(File.Exists(path));
             }
             finally

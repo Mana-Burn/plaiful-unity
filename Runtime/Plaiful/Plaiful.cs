@@ -220,7 +220,8 @@ namespace PlaifulSdk
                 });
             }
 
-            var auth = new PlaifulAuth(provider, config != null ? config.GoogleSignIn : null, http);
+            // Apple and Play Games sign-in go through the product's gateway (POST /game/auth/*), with the player's token.
+            var auth = new PlaifulAuth(provider, config != null ? config.GoogleSignIn : null, http, new PlatformSignInClient(api, settings.apiBaseUrl), settings.firebase);
             _api = api;
             _auth = auth;
             _tokens = gameTokens ?? provider;
