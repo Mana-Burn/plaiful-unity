@@ -1,0 +1,158 @@
+{
+  "fixture": "ovid-quest-tolerance",
+  "contract": "0.1",
+  "about": "What the server has sent, and how a client reads it: an id only in PK (never the CHAIN# sort key), a legacy quest_context (read as standard; the original kept in the quest's raw JSON), a quest giver as a bare uuid string. One bad quest never costs the others, and every dropped quest is rejected by name: not an object, a dangling entry, an unreadable node, no id.",
+  "sources": [
+    "sdk-0.7.0-gaps.md §4 (tolerance rules 1, 7, 9, 10)",
+    "lambda/functions/ovid-query-api: quest rows (PK QUEST#<product>#<id>, SK CHAIN#<chain>)"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "ovid.narrative",
+        "temporal": {
+          "macro": 1,
+          "meso": 1,
+          "week": 1
+        }
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/narrative",
+        "headers": {
+          "Authorization": "Bearer {idToken}"
+        },
+        "body": {
+          "product": "roadforge",
+          "player_id": "{uid}",
+          "request_type": "QUEST"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "response_id": "r2",
+          "quests": [
+            {
+              "PK": "QUEST#roadforge#9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a",
+              "SK": "CHAIN#main",
+              "title": "Old records",
+              "product": "roadforge",
+              "quest_context": "main_quest",
+              "quest_giver": "c0ffee00-1111-4222-8333-444455556666",
+              "destination": "ruin-uuid-1",
+              "summary": "Kept for the game's own parse.",
+              "entry": "ask",
+              "nodes": {
+                "ask": {
+                  "type": "dialogue",
+                  "goto": "end"
+                },
+                "end": {
+                  "type": "epilogue"
+                }
+              }
+            },
+            "not a quest",
+            {
+              "questId": "q-dangling",
+              "title": "Dangling",
+              "product": "roadforge",
+              "quest_context": "standard",
+              "entry": "start",
+              "nodes": {
+                "ask": {
+                  "type": "dialogue",
+                  "goto": "end"
+                },
+                "end": {
+                  "type": "epilogue"
+                }
+              }
+            },
+            {
+              "questId": "q-unreadable",
+              "title": "Unreadable",
+              "product": "roadforge",
+              "entry": "ask",
+              "nodes": {
+                "ask": {
+                  "type": "dialogue",
+                  "goto": "fight"
+                },
+                "fight": "combat",
+                "end": {
+                  "type": "epilogue"
+                }
+              }
+            },
+            {
+              "title": "No id",
+              "product": "roadforge",
+              "entry": "end",
+              "nodes": {
+                "end": {
+                  "type": "epilogue"
+                }
+              }
+            }
+          ],
+          "encounters": [],
+          "lore": []
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "quests": [
+          {
+            "questId": "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a",
+            "entry": "dialogue",
+            "context": "standard",
+            "rawContext": "main_quest",
+            "giver": "c0ffee00-1111-4222-8333-444455556666",
+            "hasRaw": true
+          }
+        ],
+        "rejected": 4,
+        "rejectedCodes": [
+          "not_an_object",
+          "entry_missing",
+          "unreadable_node",
+          "no_quest_id"
+        ]
+      }
+    ]
+  }
+}

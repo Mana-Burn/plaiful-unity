@@ -1,0 +1,221 @@
+{
+  "fixture": "content-cache-no-etag",
+  "contract": "0.1",
+  "about": "A gateway that sends no ETag (a product whose tables aren't versioned, or a server before 0.7): the kept copy can't be revalidated, so it's used without asking until it's 18 hours old, then downloaded again. A record read by uuid is kept too and served offline.",
+  "sources": [
+    "sdk-0.7.0-gaps.md §1 (Mana Burn's 18-hour fallback)",
+    "server answer 2026-12-04: only Mana Burn's 12 tables and world-map are versioned today"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "content.list",
+        "agent": "crew-portraits"
+      },
+      {
+        "op": "clock.advance",
+        "hours": 17
+      },
+      {
+        "op": "content.list",
+        "agent": "crew-portraits"
+      },
+      {
+        "op": "clock.advance",
+        "hours": 2
+      },
+      {
+        "op": "content.list",
+        "agent": "crew-portraits"
+      },
+      {
+        "op": "content.get",
+        "agent": "crew-portraits",
+        "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11"
+      },
+      {
+        "op": "clock.advance",
+        "hours": 19
+      },
+      {
+        "op": "content.get",
+        "agent": "crew-portraits",
+        "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+        "offline": true
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/crew-portraits",
+        "query": {
+          "limit": "1000"
+        },
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1",
+          "If-None-Match": "$absent"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "items": [
+            {
+              "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+              "name": "Rust Hound"
+            }
+          ],
+          "count": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/crew-portraits",
+        "query": {
+          "limit": "1000"
+        },
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1",
+          "If-None-Match": "$absent"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "items": [
+            {
+              "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+              "name": "Rust Hound"
+            },
+            {
+              "uuid": "8b2d4e6f-0a1c-4e3b-9d5f-7a9c1e3b5d70",
+              "name": "Tin Warden"
+            }
+          ],
+          "count": 2
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/crew-portraits/3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1",
+          "If-None-Match": "$absent"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "item": {
+            "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+            "name": "Rust Hound"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "status": 200,
+        "uuids": [
+          "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11"
+        ],
+        "cache": {
+          "source": "network",
+          "etag": "$absent",
+          "version": "$absent"
+        }
+      },
+      {},
+      {
+        "ok": true,
+        "status": 0,
+        "uuids": [
+          "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11"
+        ],
+        "cache": {
+          "source": "cache",
+          "stale": false
+        }
+      },
+      {},
+      {
+        "ok": true,
+        "status": 200,
+        "uuids": [
+          "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+          "8b2d4e6f-0a1c-4e3b-9d5f-7a9c1e3b5d70"
+        ],
+        "cache": {
+          "source": "network"
+        }
+      },
+      {
+        "ok": true,
+        "record": {
+          "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+          "name": "Rust Hound"
+        },
+        "cache": {
+          "source": "network"
+        }
+      },
+      {},
+      {
+        "ok": true,
+        "record": {
+          "uuid": "3f6c2a9e-1b7d-4c1e-9a0f-5d2e8b7c4a11",
+          "name": "Rust Hound"
+        },
+        "cache": {
+          "source": "cache",
+          "stale": true,
+          "refreshError": "network"
+        }
+      }
+    ]
+  }
+}

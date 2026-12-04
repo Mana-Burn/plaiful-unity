@@ -25,6 +25,9 @@ namespace PlaifulSdk
 
         /// <summary>Where OVID's traffic is reported, or null.</summary>
         public INarrativeTelemetry Telemetry { get; set; }
+
+        /// <summary>When the kept copy of the map is revalidated or refreshed (as for records: ETag, else 18 hours).</summary>
+        public ContentCacheOptions MapCache { get; set; }
     }
 
     /// <summary>
@@ -47,14 +50,19 @@ namespace PlaifulSdk
         /// <param name="product">The product id from the config.</param>
         /// <param name="uid">The signed-in player's Firebase uid.</param>
         /// <param name="options">Timeouts, retries, validation, telemetry.</param>
-        public OvidRestClient(ApiClient api, string ovidApiUrl, string product, Func<string> uid, OvidClientOptions options = null)
+        /// <param name="cache">The disk cache the map is kept on (the assets' cache); null keeps nothing.</param>
+        public OvidRestClient(ApiClient api, string ovidApiUrl, string product, Func<string> uid, OvidClientOptions options = null, DiskCache cache = null)
         {
             _api = api ?? throw new ArgumentNullException(nameof(api));
             BaseUrl = ConfigValues.CleanUrl(ovidApiUrl);
             Product = ConfigValues.Clean(product);
             _uid = uid ?? (() => null);
             _options = options ?? new OvidClientOptions();
+            MapCache = new JsonCache(cache, _options.MapCache);
         }
+
+        /// <summary>The kept copies of the map.</summary>
+        public JsonCache MapCache { get; }
 
         /// <summary>The OVID REST address, or null when the environment has none.</summary>
         public string BaseUrl { get; }
@@ -72,18 +80,54 @@ namespace PlaifulSdk
         {
             var uid = PlayerId;
             if (string.IsNullOrEmpty(uid)) return PlaifulResult<OvidPlayer>.Failure(NotSignedIn());
-            var r = await SendAsync("GET", "/ovid/player/" + Uri.EscapeDataString(uid), null, true, cancellationToken);
+            var r = await CallAsync("GET", "/ovid/player/" + Uri.EscapeDataString(uid), null, true, cancellationToken);
             return Read<OvidPlayer>(r, "the player's OVID profile");
         }
 
         /// <summary>
         /// <c>GET /game/ovid/map?location_type=…&amp;limit=…</c>: the game's places. <paramref name="limit"/> counts
-        /// every row of the map before the type filter, so set it above the total number of places.
+        /// every row of the map before the type filter, so set it above the total number of places. The reply is kept
+        /// on disk per location type (and product) and revalidated like records: <c>If-None-Match</c> and a
+        /// <c>304</c>; with no <c>ETag</c>, refreshed after 18 hours; offline, or refused, the kept copy is served and
+        /// the result's <see cref="PlaifulResult{T}.Cache"/> says so.
         /// </summary>
-        public async Task<PlaifulResult<OvidMap>> GetMapAsync(string locationType = null, int limit = 500, CancellationToken cancellationToken = default)
+        public Task<PlaifulResult<OvidMap>> GetMapAsync(string locationType = null, int limit = 500, CancellationToken cancellationToken = default)
         {
-            var r = await SendAsync("GET", "/game/ovid/map" + OvidRequests.MapQuery(locationType, limit), null, true, cancellationToken);
-            return Read<OvidMap>(r, "the map");
+            return GetMapAsync(locationType, limit, CacheReadMode.Default, cancellationToken);
+        }
+
+        /// <summary><c>GET /game/ovid/map</c>, reading the kept copy as <paramref name="mode"/> says (only it, or a fresh download).</summary>
+        public async Task<PlaifulResult<OvidMap>> GetMapAsync(string locationType, int limit, CacheReadMode mode, CancellationToken cancellationToken = default)
+        {
+            var missing = Missing();
+            if (missing != null) return PlaifulResult<OvidMap>.Failure(missing);
+            var path = "/game/ovid/map" + OvidRequests.MapQuery(locationType, limit);
+            var what = "the map" + (string.IsNullOrEmpty(locationType) ? string.Empty : " (" + locationType + ")");
+            var r = await MapCache.ReadAsync(MapKey(locationType), mode, what, async (validators, ct) =>
+            {
+                var sent = await CallHttpAsync("GET", path, null, true, validators.IfNoneMatch, ct);
+                if (!sent.Ok) return sent.AsFailure<FetchedJson>();
+                if (sent.Value.Status == 304) return PlaifulResult<FetchedJson>.Success(FetchedJson.FromResponse(sent.Value, null), 304);
+                var parsed = ParseJson(sent.Value, "GET", path);
+                if (!parsed.Ok) return parsed.AsFailure<FetchedJson>();
+                var check = Read<OvidMap>(parsed, what);
+                if (!check.Ok) return check.AsFailure<FetchedJson>();
+                return PlaifulResult<FetchedJson>.Success(FetchedJson.FromResponse(sent.Value, parsed.Value), sent.Status);
+            }, null, cancellationToken);
+            if (!r.Ok) return r.AsFailure<OvidMap>();
+            var map = OvidJson.ToObject<OvidMap>(r.Value.Body);
+            return map != null
+                ? PlaifulResult<OvidMap>.Success(map, r.Status, r.Cache)
+                : PlaifulResult<OvidMap>.Failure(PlaifulError.InvalidResponse(r.Status, "The kept map isn't the expected shape."));
+        }
+
+        /// <summary>The kept copy of the map for <paramref name="locationType"/>, read from disk now with no network. False when there's none.</summary>
+        public bool TryGetCachedMap(string locationType, out OvidMap map)
+        {
+            map = null;
+            if (BaseUrl == null || Product == null || !MapCache.TryRead(MapKey(locationType), out var kept)) return false;
+            map = OvidJson.ToObject<OvidMap>(kept.Body);
+            return map != null;
         }
 
         /// <summary>
@@ -120,7 +164,7 @@ namespace PlaifulSdk
                 ["meso"] = request.TemporalContext?.Meso ?? 0,
                 ["week"] = request.TemporalContext?.Week ?? 0,
             });
-            var r = await SendAsync("POST", "/v1/narrative", body.Value, true, cancellationToken);
+            var r = await CallAsync("POST", "/v1/narrative", body.Value, true, cancellationToken);
             var read = Read<NarrativeResponse>(r, "the narrative");
             if (!read.Ok)
             {
@@ -150,7 +194,7 @@ namespace PlaifulSdk
         {
             var body = OvidRequests.NpcOffers(request, Product, PlayerId);
             if (!body.Ok) return body.AsFailure<NpcOffers>();
-            var r = Read<NpcOffers>(await SendAsync("POST", "/v1/npc-offers", body.Value, true, cancellationToken), "the NPC's offers");
+            var r = Read<NpcOffers>(await CallAsync("POST", "/v1/npc-offers", body.Value, true, cancellationToken), "the NPC's offers");
             if (!r.Ok) return r;
             var offers = NarrativeValidator.Validate(r.Value, ValidationOptions());
             LogRejected(offers.Rejected, "/v1/npc-offers");
@@ -162,7 +206,7 @@ namespace PlaifulSdk
         {
             var body = OvidRequests.LoreEligible(Product, PlayerId, region, limit, npc, temporalContext);
             if (!body.Ok) return body.AsFailure<EligibleLore>();
-            return Read<EligibleLore>(await SendAsync("POST", "/v1/lore/eligible", body.Value, true, cancellationToken), "the eligible lore");
+            return Read<EligibleLore>(await CallAsync("POST", "/v1/lore/eligible", body.Value, true, cancellationToken), "the eligible lore");
         }
 
         /// <summary><c>POST /v1/codex</c>: what this player has found.</summary>
@@ -170,7 +214,7 @@ namespace PlaifulSdk
         {
             var body = OvidRequests.Codex(Product, PlayerId);
             if (!body.Ok) return body.AsFailure<Codex>();
-            return Read<Codex>(await SendAsync("POST", "/v1/codex", body.Value, true, cancellationToken), "the codex");
+            return Read<Codex>(await CallAsync("POST", "/v1/codex", body.Value, true, cancellationToken), "the codex");
         }
 
         /// <summary><c>POST /v1/codex/world</c>: what the whole world knows (world-known snippets and community-revealed sets).</summary>
@@ -178,7 +222,107 @@ namespace PlaifulSdk
         {
             var body = OvidRequests.WorldCodex(Product);
             if (!body.Ok) return body.AsFailure<WorldCodex>();
-            return Read<WorldCodex>(await SendAsync("POST", "/v1/codex/world", body.Value, true, cancellationToken), "the world codex");
+            return Read<WorldCodex>(await CallAsync("POST", "/v1/codex/world", body.Value, true, cancellationToken), "the world codex");
+        }
+
+        /// <summary>
+        /// The quests this player can take now, as a pool to preview (a settlement's board, a debug list):
+        /// <c>POST /v1/narrative</c> with <c>request_type: "QUEST"</c>, whatever <paramref name="request"/> says, and its
+        /// quests after the SDK's checks (each keeps its <see cref="OvidQuest.Raw"/>; the dropped ones are logged with
+        /// their reasons). Nothing is accepted until <see cref="StartQuestAsync"/>. Set
+        /// <see cref="NarrativeRequest.Settlement"/> for one place, and <see cref="NarrativeRequest.ForceRefresh"/> to
+        /// see quests already delivered this window. (The older <c>GET /ovid/quests</c> is a staff route a game's token
+        /// can't use.)
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="request"/> is null.</exception>
+        public async Task<PlaifulResult<IReadOnlyList<OvidQuest>>> GetQuestPoolAsync(NarrativeRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            var r = await GetNarrativeAsync(new NarrativeRequest
+            {
+                RequestType = NarrativeRequestTypes.Quest,
+                TemporalContext = request.TemporalContext,
+                PlayerContext = request.PlayerContext,
+                Settlement = request.Settlement,
+                Cursor = request.Cursor,
+                ForceRefresh = request.ForceRefresh,
+            }, cancellationToken);
+            return r.Ok ? PlaifulResult<IReadOnlyList<OvidQuest>>.Success(r.Value.Quests, r.Status) : r.AsFailure<IReadOnlyList<OvidQuest>>();
+        }
+
+        // ---- Resets (debug and "new game"; never retried by themselves) ----------------------------------------
+
+        /// <summary>
+        /// <c>POST /v1/reset-series</c> (<c>{ product, player_id, series_id }</c>): the player's progress through one
+        /// series starts over. Call <see cref="ResetDeliveryAsync"/> afterwards so its quests are delivered again.
+        /// </summary>
+        public async Task<PlaifulResult<JObject>> ResetSeriesAsync(string seriesId, CancellationToken cancellationToken = default)
+        {
+            var body = OvidRequests.ResetSeries(seriesId, Product, PlayerId);
+            if (!body.Ok) return body.AsFailure<JObject>();
+            return Read<JObject>(await CallAsync("POST", "/v1/reset-series", body.Value, false, cancellationToken), "reset-series");
+        }
+
+        /// <summary>
+        /// <c>POST /v1/reset-progress</c> (<c>{ product, player_id }</c>): every quest's progress for the player is
+        /// wiped. Clear the game's own quest log too (the narrative request sends it), then call
+        /// <see cref="ResetDeliveryAsync"/>.
+        /// </summary>
+        public async Task<PlaifulResult<JObject>> ResetProgressAsync(CancellationToken cancellationToken = default)
+        {
+            var body = OvidRequests.PlayerOnly(Product, PlayerId);
+            if (!body.Ok) return body.AsFailure<JObject>();
+            return Read<JObject>(await CallAsync("POST", "/v1/reset-progress", body.Value, false, cancellationToken), "reset-progress");
+        }
+
+        /// <summary>
+        /// <c>POST /v1/reset-delivery</c> (<c>{ product, player_id }</c>): the server forgets what it delivered this
+        /// window, so the next <c>/v1/narrative</c> delivers again.
+        /// </summary>
+        public async Task<PlaifulResult<JObject>> ResetDeliveryAsync(CancellationToken cancellationToken = default)
+        {
+            var body = OvidRequests.PlayerOnly(Product, PlayerId);
+            if (!body.Ok) return body.AsFailure<JObject>();
+            return Read<JObject>(await CallAsync("POST", "/v1/reset-delivery", body.Value, false, cancellationToken), "reset-delivery");
+        }
+
+        // ---- Any other route -----------------------------------------------------------------------------------
+
+        /// <summary>
+        /// Calls an OVID route the SDK has no method for, with the SDK's rules: the player's token (a bare <c>403</c>
+        /// refreshes it once), retries for a <c>GET</c> (writes are never retried), errors in the result. A body
+        /// (<c>POST</c>, <c>PUT</c>, <c>PATCH</c>) gets <c>product</c> and <c>player_id</c> set to the configured
+        /// product and the signed-in uid; a <c>GET</c> or <c>DELETE</c> gets <c>?product=</c> unless its query names one.
+        /// </summary>
+        /// <param name="method"><c>GET</c>, <c>POST</c>, <c>PUT</c>, <c>PATCH</c> or <c>DELETE</c>.</param>
+        /// <param name="path">The route on the OVID host, such as <c>/v1/my-route</c> (a query is allowed); see <see cref="OvidRequests.CheckPath"/>.</param>
+        /// <param name="body">The JSON body for a write, or null.</param>
+        /// <param name="cancellationToken">Cancels the request.</param>
+        /// <exception cref="ArgumentException">The method isn't one of those, the path isn't relative and clean, or a GET or DELETE has a body.</exception>
+        public async Task<PlaifulResult<JToken>> SendAsync(string method, string path, JObject body = null, CancellationToken cancellationToken = default)
+        {
+            if (method == null) throw new ArgumentNullException(nameof(method));
+            var m = method.ToUpperInvariant();
+            var route = OvidRequests.CheckPath(path);
+            var write = m == "POST" || m == "PUT" || m == "PATCH";
+            if (!write && m != "GET" && m != "DELETE") throw new ArgumentException("The method must be GET, POST, PUT, PATCH or DELETE.", nameof(method));
+            if (!write && body != null) throw new ArgumentException(m + " can't carry a body: put the values in the path's query.", nameof(body));
+            var missing = Missing();
+            if (missing != null) return PlaifulResult<JToken>.Failure(missing);
+
+            JObject sent = null;
+            if (write)
+            {
+                var b = OvidRequests.WithIdentity(body, Product, PlayerId);
+                if (!b.Ok) return b.AsFailure<JToken>();
+                sent = b.Value;
+            }
+            else if (!HasQueryParam(route, "product"))
+            {
+                route += (route.IndexOf('?') >= 0 ? "&" : "?") + "product=" + Uri.EscapeDataString(Product);
+            }
+
+            return await CallAsync(m, route, sent, m == "GET", cancellationToken);
         }
 
         // ---- Writes (never retried by themselves) --------------------------------------------------------------
@@ -188,7 +332,7 @@ namespace PlaifulSdk
         {
             var body = OvidRequests.QuestStart(questId, Product, PlayerId, details);
             if (!body.Ok) return body.AsFailure<QuestStarted>();
-            return Read<QuestStarted>(await SendAsync("POST", "/v1/quest-start", body.Value, false, cancellationToken), "quest-start");
+            return Read<QuestStarted>(await CallAsync("POST", "/v1/quest-start", body.Value, false, cancellationToken), "quest-start");
         }
 
         /// <summary><c>POST /v1/quest-stage</c>: a stage completed (use the stage words; interstitials are timed from these).</summary>
@@ -196,7 +340,7 @@ namespace PlaifulSdk
         {
             var body = OvidRequests.QuestStage(report, Product, PlayerId);
             if (!body.Ok) return body.AsFailure<JObject>();
-            return Read<JObject>(await SendAsync("POST", "/v1/quest-stage", body.Value, false, cancellationToken), "quest-stage");
+            return Read<JObject>(await CallAsync("POST", "/v1/quest-stage", body.Value, false, cancellationToken), "quest-stage");
         }
 
         /// <summary>
@@ -207,7 +351,7 @@ namespace PlaifulSdk
         {
             var body = OvidRequests.QuestResolution(questId, result, Product, PlayerId, keyChoices, completionTimeMs);
             if (!body.Ok) return body.AsFailure<JObject>();
-            return Read<JObject>(await SendAsync("POST", "/v1/quest-resolution", body.Value, false, cancellationToken), "quest-resolution");
+            return Read<JObject>(await CallAsync("POST", "/v1/quest-resolution", body.Value, false, cancellationToken), "quest-resolution");
         }
 
         /// <summary><c>POST /v1/encounter-resolution</c>: the player's choice in a choice encounter.</summary>
@@ -215,7 +359,7 @@ namespace PlaifulSdk
         {
             var body = OvidRequests.EncounterResolution(encounterId, choice, Product, PlayerId, flagsApplied);
             if (!body.Ok) return body.AsFailure<JObject>();
-            return Read<JObject>(await SendAsync("POST", "/v1/encounter-resolution", body.Value, false, cancellationToken), "encounter-resolution");
+            return Read<JObject>(await CallAsync("POST", "/v1/encounter-resolution", body.Value, false, cancellationToken), "encounter-resolution");
         }
 
         /// <summary><c>POST /v1/lore-discovery</c>: lore found (with the catalog ids; a repeat is a no-op).</summary>
@@ -223,7 +367,7 @@ namespace PlaifulSdk
         {
             var body = OvidRequests.LoreDiscovery(discovery, Product, PlayerId);
             if (!body.Ok) return body.AsFailure<JObject>();
-            return Read<JObject>(await SendAsync("POST", "/v1/lore-discovery", body.Value, false, cancellationToken), "lore-discovery");
+            return Read<JObject>(await CallAsync("POST", "/v1/lore-discovery", body.Value, false, cancellationToken), "lore-discovery");
         }
 
         /// <summary><c>POST /v1/vote</c>: the player's rating (1 to 5) of a quest or other content.</summary>
@@ -231,7 +375,7 @@ namespace PlaifulSdk
         {
             var body = OvidRequests.Vote(contentId, contentType, rating, Product, PlayerId, feedback);
             if (!body.Ok) return body.AsFailure<JObject>();
-            return Read<JObject>(await SendAsync("POST", "/v1/vote", body.Value, false, cancellationToken), "vote");
+            return Read<JObject>(await CallAsync("POST", "/v1/vote", body.Value, false, cancellationToken), "vote");
         }
 
         /// <summary>
@@ -242,17 +386,23 @@ namespace PlaifulSdk
         {
             var body = OvidRequests.StateReport(report, Product, PlayerId, stateId);
             if (!body.Ok) return body.AsFailure<JObject>();
-            return Read<JObject>(await SendAsync("POST", "/v1/state-report", body.Value, false, cancellationToken), "state-report");
+            return Read<JObject>(await CallAsync("POST", "/v1/state-report", body.Value, false, cancellationToken), "state-report");
         }
 
         // ---- Plumbing ------------------------------------------------------------------------------------------
 
-        private async Task<PlaifulResult<JToken>> SendAsync(string method, string path, JObject body, bool read, CancellationToken cancellationToken)
+        private async Task<PlaifulResult<JToken>> CallAsync(string method, string path, JObject body, bool read, CancellationToken cancellationToken)
+        {
+            var sent = await CallHttpAsync(method, path, body, read, null, cancellationToken);
+            return sent.Ok ? ParseJson(sent.Value, method, path) : sent.AsFailure<JToken>();
+        }
+
+        private async Task<PlaifulResult<HttpResponse>> CallHttpAsync(string method, string path, JObject body, bool read, string ifNoneMatch, CancellationToken cancellationToken)
         {
             var missing = Missing();
-            if (missing != null) return PlaifulResult<JToken>.Failure(missing);
+            if (missing != null) return PlaifulResult<HttpResponse>.Failure(missing);
             var retry = read ? _options.ReadRetry : RetryPolicy.None;
-            var r = await Once(method, path, body, retry, cancellationToken);
+            var r = await Once(method, path, body, retry, ifNoneMatch, cancellationToken);
 
             // OVID's gateway answers a rejected token with a bare 403 ("Forbidden", no code). Refresh it once and retry
             // once; a 403 with a code (product_mismatch, player_mismatch, not_in_npc_scope) is the request's own fault.
@@ -268,33 +418,51 @@ namespace PlaifulSdk
                     fresh = null;
                 }
 
-                if (!string.IsNullOrEmpty(fresh)) r = await Once(method, path, body, retry, cancellationToken);
+                if (!string.IsNullOrEmpty(fresh)) r = await Once(method, path, body, retry, ifNoneMatch, cancellationToken);
             }
 
             return r;
         }
 
-        private Task<PlaifulResult<JToken>> Once(string method, string path, JObject body, RetryPolicy retry, CancellationToken cancellationToken)
+        private Task<PlaifulResult<HttpResponse>> Once(string method, string path, JObject body, RetryPolicy retry, string ifNoneMatch, CancellationToken cancellationToken)
         {
             var request = new HttpRequest(method, BaseUrl + path) { TimeoutSeconds = _options.TimeoutSeconds };
-            return SendJson(request, body, retry, cancellationToken);
+            if (body != null) request.WithJsonBody(body.ToString(Newtonsoft.Json.Formatting.None));
+            if (ifNoneMatch != null) request.Headers["If-None-Match"] = ifNoneMatch;
+            return _api.SendAsync(request, AuthMode.Required, retry, cancellationToken);
         }
 
-        private async Task<PlaifulResult<JToken>> SendJson(HttpRequest request, JObject body, RetryPolicy retry, CancellationToken cancellationToken)
+        private static PlaifulResult<JToken> ParseJson(HttpResponse response, string method, string path)
         {
-            if (body != null) request.WithJsonBody(body.ToString(Newtonsoft.Json.Formatting.None));
-            var sent = await _api.SendAsync(request, AuthMode.Required, retry, cancellationToken);
-            if (!sent.Ok) return sent.AsFailure<JToken>();
-            var text = sent.Value.Text;
-            if (string.IsNullOrWhiteSpace(text)) return PlaifulResult<JToken>.Success(JValue.CreateNull(), sent.Status);
+            var text = response.Text;
+            if (string.IsNullOrWhiteSpace(text)) return PlaifulResult<JToken>.Success(JValue.CreateNull(), response.Status);
             try
             {
-                return PlaifulResult<JToken>.Success(JToken.Parse(text), sent.Status);
+                return PlaifulResult<JToken>.Success(JToken.Parse(text), response.Status);
             }
             catch (Newtonsoft.Json.JsonException)
             {
-                return PlaifulResult<JToken>.Failure(PlaifulError.InvalidResponse(sent.Status, "OVID's reply to " + request.Method + " " + PathOf(request.Url) + " isn't JSON."));
+                var q = path.IndexOf('?');
+                return PlaifulResult<JToken>.Failure(PlaifulError.InvalidResponse(response.Status, "OVID's reply to " + method + " " + (q >= 0 ? path.Substring(0, q) : path) + " isn't JSON."));
             }
+        }
+
+        private string MapKey(string locationType)
+        {
+            return BaseUrl + "/game/ovid/map?location_type=" + Uri.EscapeDataString(locationType ?? string.Empty) + "&product=" + Uri.EscapeDataString(Product ?? string.Empty);
+        }
+
+        private static bool HasQueryParam(string path, string name)
+        {
+            var q = path.IndexOf('?');
+            if (q < 0) return false;
+            foreach (var pair in path.Substring(q + 1).Split('&'))
+            {
+                var eq = pair.IndexOf('=');
+                if ((eq < 0 ? pair : pair.Substring(0, eq)) == name) return true;
+            }
+
+            return false;
         }
 
         private static PlaifulResult<T> Read<T>(PlaifulResult<JToken> r, string what)
@@ -377,9 +545,5 @@ namespace PlaifulSdk
             }
         }
 
-        private static string PathOf(string url)
-        {
-            return Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.AbsolutePath : url;
-        }
     }
 }

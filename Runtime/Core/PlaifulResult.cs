@@ -10,12 +10,13 @@ namespace PlaifulSdk
     /// <typeparam name="T">The value a successful call returns.</typeparam>
     public sealed class PlaifulResult<T>
     {
-        private PlaifulResult(bool ok, T value, PlaifulError error, int status)
+        private PlaifulResult(bool ok, T value, PlaifulError error, int status, CacheInfo cache = null)
         {
             Ok = ok;
             Value = value;
             Error = error;
             Status = status;
+            Cache = cache;
         }
 
         /// <summary>True when the call succeeded and <see cref="Value"/> holds its result.</summary>
@@ -30,10 +31,25 @@ namespace PlaifulSdk
         /// <summary>The HTTP status of the last response, or 0 when none was received (or no request was needed).</summary>
         public int Status { get; }
 
+        /// <summary>
+        /// For a call that reads through the SDK's disk cache (records, the OVID map): where the value came from, how
+        /// old it is, and why it couldn't be refreshed. Null for every other call.
+        /// </summary>
+        public CacheInfo Cache { get; }
+
+        /// <summary>True when the value is the SDK's kept copy (confirmed current, or served without the network).</summary>
+        public bool FromCache => Cache != null && Cache.FromCache;
+
         /// <summary>A successful result.</summary>
         public static PlaifulResult<T> Success(T value, int status = 200)
         {
             return new PlaifulResult<T>(true, value, null, status);
+        }
+
+        /// <summary>A successful result read through the disk cache.</summary>
+        public static PlaifulResult<T> Success(T value, int status, CacheInfo cache)
+        {
+            return new PlaifulResult<T>(true, value, null, status, cache);
         }
 
         /// <summary>A failed result.</summary>
@@ -43,11 +59,11 @@ namespace PlaifulSdk
             return new PlaifulResult<T>(false, default, error, error.Status);
         }
 
-        /// <summary>Transforms the value of a successful result; a failure passes through unchanged.</summary>
+        /// <summary>Transforms the value of a successful result (its <see cref="Cache"/> kept); a failure passes through unchanged.</summary>
         public PlaifulResult<TOut> Map<TOut>(Func<T, TOut> map)
         {
             if (map == null) throw new ArgumentNullException(nameof(map));
-            return Ok ? PlaifulResult<TOut>.Success(map(Value), Status) : PlaifulResult<TOut>.Failure(Error);
+            return Ok ? PlaifulResult<TOut>.Success(map(Value), Status, Cache) : PlaifulResult<TOut>.Failure(Error);
         }
 
         /// <summary>The same failure as a result of another type. Throws when called on a success.</summary>
@@ -66,7 +82,7 @@ namespace PlaifulSdk
         /// <inheritdoc />
         public override string ToString()
         {
-            return Ok ? "Ok (" + Status + ")" : "Failed: " + Error;
+            return Ok ? "Ok (" + Status + (Cache != null ? ", " + Cache : string.Empty) + ")" : "Failed: " + Error;
         }
     }
 

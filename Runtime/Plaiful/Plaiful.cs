@@ -51,13 +51,16 @@ namespace PlaifulSdk
         /// <summary>The transport. Defaults to <see cref="UnityHttp"/>; tests pass a fake.</summary>
         public IHttp Http { get; set; }
 
-        /// <summary>The asset cache folder. Defaults to <c>{persistentDataPath}/Plaiful/AssetCache</c>.</summary>
+        /// <summary>
+        /// The disk cache folder: asset files, and the kept records and OVID map. Defaults to
+        /// <c>{persistentDataPath}/Plaiful/AssetCache</c>.
+        /// </summary>
         public string CacheDirectory { get; set; }
 
-        /// <summary>The asset cache's size cap.</summary>
+        /// <summary>The disk cache's size cap (assets, records and the map together; least recently used goes first).</summary>
         public long CacheMaxBytes { get; set; } = DiskCache.DefaultMaxBytes;
 
-        /// <summary>Paging for <see cref="Plaiful.Content"/>.</summary>
+        /// <summary>Paging and caching for <see cref="Plaiful.Content"/> (page size, the age a copy with no ETag is used for).</summary>
         public ContentReaderOptions Content { get; set; }
 
         /// <summary>The live socket's settings (<see cref="Plaiful.Live"/>); <c>ConnectOnStart</c> connects it at start.</summary>
@@ -227,12 +230,19 @@ namespace PlaifulSdk
             _tokens = gameTokens ?? provider;
             _tokensAreSdk = gameTokens == null && provider != null;
             api.Tokens = _tokens;
-            _content = new ContentClient(new ContentReader(api, settings.apiBaseUrl, options.Content));
+            // Records and the OVID map are kept on the assets' disk cache. In WebGL, If-None-Match stays off unless the
+            // game turns it on: a header the gateway's CORS rules don't allow would fail the browser's preflight.
+            var webGL = Application.platform == RuntimePlatform.WebGLPlayer;
+            var contentOptions = options.Content ?? new ContentReaderOptions();
+            contentOptions.Cache = WithPlatformDefaults(contentOptions.Cache, webGL);
+            var ovidOptions = options.Ovid ?? new OvidClientOptions();
+            ovidOptions.MapCache = WithPlatformDefaults(ovidOptions.MapCache, webGL);
+            _content = new ContentClient(new ContentReader(api, settings.apiBaseUrl, contentOptions, cache));
             _assets = new AssetsClient(http, settings.assetCdnUrl, cache);
             _player = new PlayerClient(api, settings, () => _tokens?.Uid);
             _analytics = new AnalyticsClient(settings, environment, http, options.Analytics);
             _live = new LiveClient(settings, () => _tokens, options.Live);
-            _ovid = new OvidClient(new OvidRestClient(api, settings.ovidApiUrl, settings.productId, () => _tokens?.Uid, options.Ovid), _live);
+            _ovid = new OvidClient(new OvidRestClient(api, settings.ovidApiUrl, settings.productId, () => _tokens?.Uid, ovidOptions, cache), _live);
             _thespis = new ThespisClient(_live, new ThespisRestClient(api, settings.apiBaseUrl), options.Thespis);
             var walletOptions = options.Wallet ?? new WalletClientOptions();
             if (walletOptions.OutboxStore == null) walletOptions.OutboxStore = WalletOutboxFile(environment, settings.productId);
@@ -349,6 +359,13 @@ namespace PlaifulSdk
                 PlaifulLog.Warning("The wallet outbox is kept in memory only: " + e.Message);
                 return new MemoryWalletOutboxStore();
             }
+        }
+
+        private static ContentCacheOptions WithPlatformDefaults(ContentCacheOptions given, bool webGL)
+        {
+            var o = given ?? new ContentCacheOptions();
+            if (o.SendIfNoneMatch == null && webGL) o.SendIfNoneMatch = false;
+            return o;
         }
 
         private static T Require<T>(T module)

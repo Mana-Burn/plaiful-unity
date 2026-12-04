@@ -397,6 +397,89 @@ namespace PlaifulSdk
             return PlaifulResult<JObject>.Success(body, 0);
         }
 
+        /// <summary>The <c>/v1/reset-series</c> body: <c>{ product, player_id, series_id }</c>.</summary>
+        public static PlaifulResult<JObject> ResetSeries(string seriesId, string product, string playerId)
+        {
+            var who = Identity(product, playerId);
+            if (who != null) return PlaifulResult<JObject>.Failure(who);
+            if (string.IsNullOrEmpty(seriesId)) return Fail<JObject>("series_id is required.");
+            var body = Base(product, playerId);
+            body["series_id"] = seriesId;
+            return PlaifulResult<JObject>.Success(body, 0);
+        }
+
+        /// <summary>The body of <c>/v1/reset-progress</c> and <c>/v1/reset-delivery</c>: <c>{ product, player_id }</c>.</summary>
+        public static PlaifulResult<JObject> PlayerOnly(string product, string playerId)
+        {
+            var who = Identity(product, playerId);
+            return who != null ? PlaifulResult<JObject>.Failure(who) : PlaifulResult<JObject>.Success(Base(product, playerId), 0);
+        }
+
+        /// <summary>
+        /// A body for a route the SDK has no call for: <paramref name="body"/> (copied) with <c>product</c> and
+        /// <c>player_id</c> set to the configured product and the signed-in uid (whatever the game put there).
+        /// </summary>
+        public static PlaifulResult<JObject> WithIdentity(JObject body, string product, string playerId)
+        {
+            var who = Identity(product, playerId);
+            if (who != null) return PlaifulResult<JObject>.Failure(who);
+            var o = body != null ? (JObject)body.DeepClone() : new JObject();
+            o["product"] = product;
+            o["player_id"] = playerId;
+            return PlaifulResult<JObject>.Success(o, 0);
+        }
+
+        /// <summary>
+        /// Checks a path for a route the SDK has no call for, and returns it with a leading <c>/</c>: relative to the
+        /// service (no scheme, host or <c>//</c>), no <c>..</c> or <c>.</c> segment (encoded or not), no backslash,
+        /// fragment, space or control character; path characters are letters, digits and <c>-._~%@+,=</c>, and an
+        /// optional query uses those and <c>&amp;:</c>.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+        /// <exception cref="ArgumentException">The path isn't one the SDK will send.</exception>
+        public static string CheckPath(string path)
+        {
+            if (path == null) throw new ArgumentNullException(nameof(path));
+            var p = path.Trim();
+            if (p.Length == 0 || p.Length > 2048) throw new ArgumentException("The path is empty or too long.", nameof(path));
+            if (p.StartsWith("//", StringComparison.Ordinal) || p.IndexOf("://", StringComparison.Ordinal) >= 0)
+            {
+                throw new ArgumentException("'" + path + "' isn't a relative path: give the route only (such as /v1/my-route), never a scheme or host.", nameof(path));
+            }
+
+            if (p[0] != '/') p = "/" + p;
+            var q = p.IndexOf('?');
+            var route = q >= 0 ? p.Substring(0, q) : p;
+            var query = q >= 0 ? p.Substring(q + 1) : string.Empty;
+            if (!SafePath.IsMatch(route)) throw new ArgumentException("'" + path + "' has characters a route can't have.", nameof(path));
+            if (query.Length > 0 && !SafeQuery.IsMatch(query)) throw new ArgumentException("The query of '" + path + "' has characters the SDK won't send.", nameof(path));
+            foreach (var segment in route.Split('/'))
+            {
+                string decoded;
+                try
+                {
+                    decoded = Uri.UnescapeDataString(segment);
+                }
+                catch (UriFormatException)
+                {
+                    throw new ArgumentException("'" + path + "' has a bad %-escape.", nameof(path));
+                }
+
+                if (decoded == "." || decoded == ".." || decoded.IndexOf('/') >= 0 || decoded.IndexOf('\\') >= 0)
+                {
+                    throw new ArgumentException("'" + path + "' leaves its route (a '.' or '..' segment, or an encoded slash).", nameof(path));
+                }
+            }
+
+            return p;
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex SafePath =
+            new System.Text.RegularExpressions.Regex("^(/[A-Za-z0-9._~%@+,=-]+)+/?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        private static readonly System.Text.RegularExpressions.Regex SafeQuery =
+            new System.Text.RegularExpressions.Regex("^[A-Za-z0-9._~%@+,=&:-]*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
         /// <summary>The query of <c>GET /game/ovid/map</c>: <c>?location_type=…&amp;limit=…</c> (limit counts every row before the filter).</summary>
         public static string MapQuery(string locationType, int limit)
         {

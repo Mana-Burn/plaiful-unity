@@ -1,0 +1,340 @@
+{
+  "fixture": "ovid-resets-and-send",
+  "contract": "0.1",
+  "about": "The OVID routes the SDK added in 0.7: the three resets (each names the product and the player's uid), the quest pool (a /v1/narrative QUEST request: /ovid/quests is a staff route), and SendAsync for a route the SDK has no call for (a body gets product and player_id; a GET gets ?product=). A 403 with a code isn't retried.",
+  "sources": [
+    "lambda/functions/ovid-narrative-api: handleResetSeries, handleResetProgress, handleResetDelivery (ProductGameAuthorizer; replies as of 2026-12-04)",
+    "sdk-0.7.0-gaps.md §3"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "ovid.resetSeries",
+        "series": "ashfall-arc"
+      },
+      {
+        "op": "ovid.resetDelivery"
+      },
+      {
+        "op": "ovid.resetProgress"
+      },
+      {
+        "op": "ovid.questPool",
+        "temporal": {
+          "macro": 1,
+          "meso": 2,
+          "week": 0
+        },
+        "settlement": "Haven",
+        "forceRefresh": true
+      },
+      {
+        "op": "ovid.send",
+        "method": "POST",
+        "path": "/v1/custom-route",
+        "body": {
+          "x": 1,
+          "player_id": "someone-else"
+        }
+      },
+      {
+        "op": "ovid.send",
+        "method": "GET",
+        "path": "/v1/custom-route?kind=a"
+      },
+      {
+        "op": "ovid.resetSeries",
+        "series": "ashfall-arc"
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/reset-series",
+        "headers": {
+          "Authorization": "Bearer {idToken}"
+        },
+        "body": {
+          "product": "roadforge",
+          "player_id": "{uid}",
+          "series_id": "ashfall-arc"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "success": true,
+          "message": "Series reset",
+          "series_id": "ashfall-arc",
+          "quests_in_series": 4,
+          "interstitials_in_series": 1,
+          "activities_deleted": 3,
+          "interstitial_activities_deleted": 0,
+          "orphan_activities_deleted": 0,
+          "directives_deleted": 1,
+          "journal_cleared": true
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/reset-delivery",
+        "headers": {
+          "Authorization": "Bearer {idToken}"
+        },
+        "body": {
+          "product": "roadforge",
+          "player_id": "{uid}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "success": true,
+          "message": "Delivery state reset",
+          "player_id": "{uid}",
+          "product": "roadforge"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/reset-progress",
+        "headers": {
+          "Authorization": "Bearer {idToken}"
+        },
+        "body": {
+          "product": "roadforge",
+          "player_id": "{uid}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "success": true,
+          "message": "Progress reset",
+          "player_id": "{uid}",
+          "activities_deleted": 9,
+          "directives_deleted": 2,
+          "journal_cleared": true,
+          "quest_claims_deleted": 0,
+          "artifacts_released": 0,
+          "delivery_window_reset": true
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/narrative",
+        "headers": {
+          "Authorization": "Bearer {idToken}"
+        },
+        "body": {
+          "product": "roadforge",
+          "player_id": "{uid}",
+          "request_type": "QUEST",
+          "settlement": "Haven",
+          "force_refresh": true,
+          "temporal_context": {
+            "macro": 1,
+            "meso": 2,
+            "week": 0
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "response_id": "r1",
+          "quests": [
+            {
+              "questId": "5e0a7c2b-3d4f-4b6a-9c8e-1f2a3b4c5d6e",
+              "title": "The ledger",
+              "product": "roadforge",
+              "quest_context": "standard",
+              "entry": "ask",
+              "nodes": {
+                "ask": {
+                  "type": "dialogue",
+                  "goto": "end"
+                },
+                "end": {
+                  "type": "epilogue"
+                }
+              }
+            }
+          ],
+          "encounters": [],
+          "lore": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/custom-route",
+        "headers": {
+          "Authorization": "Bearer {idToken}"
+        },
+        "body": {
+          "x": 1,
+          "product": "roadforge",
+          "player_id": "{uid}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "done": true
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{ovidApiUrl}/v1/custom-route",
+        "query": {
+          "kind": "a",
+          "product": "roadforge",
+          "player_id": "$absent"
+        },
+        "headers": {
+          "Authorization": "Bearer {idToken}"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "items": [
+            1,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "{ovidApiUrl}/v1/reset-series",
+        "headers": {
+          "Authorization": "Bearer {idToken}"
+        },
+        "body": {
+          "product": "roadforge",
+          "player_id": "{uid}",
+          "series_id": "ashfall-arc"
+        }
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        "body": {
+          "error": "product_mismatch"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "success": true,
+        "series_id": "ashfall-arc",
+        "journal_cleared": true
+      },
+      {
+        "ok": true,
+        "success": true,
+        "player_id": "{uid}"
+      },
+      {
+        "ok": true,
+        "success": true,
+        "delivery_window_reset": true
+      },
+      {
+        "ok": true,
+        "quests": [
+          {
+            "questId": "5e0a7c2b-3d4f-4b6a-9c8e-1f2a3b4c5d6e",
+            "entry": "dialogue",
+            "hasRaw": true
+          }
+        ]
+      },
+      {
+        "ok": true,
+        "reply": {
+          "done": true
+        }
+      },
+      {
+        "ok": true,
+        "reply": {
+          "items": [
+            1,
+            2
+          ]
+        }
+      },
+      {
+        "ok": false,
+        "code": "forbidden",
+        "serverCode": "product_mismatch",
+        "status": 403
+      }
+    ]
+  }
+}

@@ -1,0 +1,172 @@
+{
+  "fixture": "ovid-map-cache",
+  "contract": "0.1",
+  "about": "The OVID map is kept on the device per location type: the next read revalidates it with its weak ETag (a 304 serves the kept copy), offline the kept copy is served, and a game can read it synchronously at boot. The map isn't paged.",
+  "sources": [
+    "lambda/functions/ovid-query-api GET /game/ovid/map (weak ETag W/\"<sha256 base64url>\" of the reply; 304 rules as content; no last_key)",
+    "sdk-0.7.0-gaps.md §2"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "ovid.map",
+        "locationType": "SETTLEMENT"
+      },
+      {
+        "op": "ovid.map",
+        "locationType": "SETTLEMENT"
+      },
+      {
+        "op": "ovid.map",
+        "locationType": "SETTLEMENT",
+        "offline": true
+      },
+      {
+        "op": "ovid.cachedMap",
+        "locationType": "SETTLEMENT"
+      },
+      {
+        "op": "ovid.cachedMap",
+        "locationType": "RUIN"
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "{ovidApiUrl}/game/ovid/map",
+        "query": {
+          "limit": "500",
+          "location_type": "SETTLEMENT"
+        },
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "If-None-Match": "$absent"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+          "ETag": "W/\"q1w2e3r4t5\""
+        },
+        "body": {
+          "success": true,
+          "count": 1,
+          "locations": [
+            {
+              "source_uuid": "a1c2e3f4-0000-4000-8000-000000000001",
+              "location_id": "loc-1",
+              "name": "Haven",
+              "location_type": "SETTLEMENT",
+              "position": {
+                "x": 412,
+                "y": 1903
+              },
+              "shops": {
+                "1": {
+                  "shop_type": "TAVERN"
+                }
+              },
+              "needs_curation": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{ovidApiUrl}/game/ovid/map",
+        "query": {
+          "limit": "500",
+          "location_type": "SETTLEMENT"
+        },
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "If-None-Match": "W/\"q1w2e3r4t5\""
+        }
+      },
+      "response": {
+        "status": 304,
+        "headers": {
+          "Access-Control-Allow-Origin": "*",
+          "ETag": "W/\"q1w2e3r4t5\""
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "status": 200,
+        "places": [
+          "a1c2e3f4-0000-4000-8000-000000000001"
+        ],
+        "names": [
+          "Haven"
+        ],
+        "cache": {
+          "source": "network",
+          "etag": "W/\"q1w2e3r4t5\"",
+          "version": "q1w2e3r4t5"
+        }
+      },
+      {
+        "ok": true,
+        "status": 304,
+        "places": [
+          "a1c2e3f4-0000-4000-8000-000000000001"
+        ],
+        "cache": {
+          "source": "revalidated",
+          "stale": false
+        }
+      },
+      {
+        "ok": true,
+        "places": [
+          "a1c2e3f4-0000-4000-8000-000000000001"
+        ],
+        "cache": {
+          "source": "cache",
+          "stale": true,
+          "refreshError": "network"
+        }
+      },
+      {
+        "found": true,
+        "places": [
+          "a1c2e3f4-0000-4000-8000-000000000001"
+        ]
+      },
+      {
+        "found": false,
+        "places": []
+      }
+    ]
+  }
+}

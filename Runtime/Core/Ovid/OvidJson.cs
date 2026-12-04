@@ -27,7 +27,25 @@ namespace PlaifulSdk
             where T : class
         {
             if (token == null || token.Type == JTokenType.Null || token.Type == JTokenType.Undefined) return null;
-            var serializer = JsonSerializer.Create(new JsonSerializerSettings
+            var serializer = Serializer(problems);
+            try
+            {
+                return token.ToObject<T>(serializer);
+            }
+            catch (Exception e) when (e is JsonException || e is ArgumentException || e is InvalidCastException || e is FormatException)
+            {
+                problems?.Add(e.Message);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The SDK's tolerant serializer: unknown members ignored, and a member it can't read skipped (a line added to
+        /// <paramref name="problems"/>) instead of failing the object.
+        /// </summary>
+        public static JsonSerializer Serializer(IList<string> problems)
+        {
+            return JsonSerializer.Create(new JsonSerializerSettings
             {
                 MissingMemberHandling = MissingMemberHandling.Ignore,
                 NullValueHandling = NullValueHandling.Include,
@@ -38,15 +56,25 @@ namespace PlaifulSdk
                     args.ErrorContext.Handled = true;
                 },
             });
-            try
+        }
+
+        /// <summary>
+        /// Every quest of a JSON array (a quest list, the pool), read one by one with <see cref="OvidQuest.FromJson"/>:
+        /// one bad quest never costs the others. A member that isn't an object comes back as a quest whose
+        /// <see cref="OvidQuest.ReadProblems"/> says so (validate the list to drop it by name); JSON nulls are dropped.
+        /// </summary>
+        public static List<OvidQuest> ToQuests(JToken array, IList<string> problems = null)
+        {
+            var list = new List<OvidQuest>();
+            if (!(array is JArray a)) return list;
+            var serializer = Serializer(problems);
+            foreach (var item in a)
             {
-                return token.ToObject<T>(serializer);
+                var q = OvidQuest.FromJson(item, serializer);
+                if (q != null) list.Add(q);
             }
-            catch (Exception e) when (e is JsonException || e is ArgumentException || e is InvalidCastException || e is FormatException)
-            {
-                problems?.Add(e.Message);
-                return null;
-            }
+
+            return list;
         }
 
         /// <summary>A list of <typeparamref name="T"/> from a JSON array (nulls and unreadable entries dropped). Empty when not an array.</summary>
@@ -105,6 +133,92 @@ namespace PlaifulSdk
             }
 
             o.WriteTo(writer);
+        }
+    }
+
+    /// <summary>
+    /// Reads an <see cref="OvidQuest"/> wherever one appears (a narrative's quests, an NPC's offers, a push, the pool):
+    /// <see cref="OvidQuest.FromJson"/>, so <see cref="OvidQuest.Raw"/> is set, the id resolved and a legacy
+    /// <c>quest_context</c> normalized. Writing uses the default serialization.
+    /// </summary>
+    [Preserve]
+    public sealed class OvidQuestConverter : JsonConverter
+    {
+        /// <summary>Creates the converter (Json.NET does, from the attribute).</summary>
+        [Preserve]
+        public OvidQuestConverter()
+        {
+        }
+
+        /// <inheritdoc />
+        public override bool CanWrite => false;
+
+        /// <inheritdoc />
+        public override bool CanConvert(Type objectType)
+        {
+            return objectType == typeof(OvidQuest);
+        }
+
+        /// <inheritdoc />
+        public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
+        {
+            return OvidQuest.FromJson(JToken.Load(reader), serializer);
+        }
+
+        /// <inheritdoc />
+        public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
+        {
+            throw new NotSupportedException("OvidQuestConverter only reads.");
+        }
+    }
+
+    /// <summary>
+    /// Reads an <see cref="ArchetypeRef"/>: an object, or a bare uuid string (the server has sent both on
+    /// <c>quest_giver</c>, <c>destination</c> and <c>objective.target</c>) as <c>{ archetype_uuid }</c>. Anything else
+    /// is null. Writing uses the default serialization.
+    /// </summary>
+    [Preserve]
+    public sealed class ArchetypeRefConverter : JsonConverter
+    {
+        /// <summary>Creates the converter (Json.NET does, from the attribute).</summary>
+        [Preserve]
+        public ArchetypeRefConverter()
+        {
+        }
+
+        /// <inheritdoc />
+        public override bool CanWrite => false;
+
+        /// <inheritdoc />
+        public override bool CanConvert(Type objectType)
+        {
+            return objectType == typeof(ArchetypeRef);
+        }
+
+        /// <inheritdoc />
+        public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
+        {
+            var token = JToken.Load(reader);
+            if (token.Type == JTokenType.String)
+            {
+                var uuid = (string)token;
+                return string.IsNullOrEmpty(uuid) ? null : new ArchetypeRef { ArchetypeUuid = uuid };
+            }
+
+            if (!(token is JObject o)) return null;
+            var value = new ArchetypeRef();
+            using (var r = o.CreateReader())
+            {
+                serializer.Populate(r, value);
+            }
+
+            return value;
+        }
+
+        /// <inheritdoc />
+        public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
+        {
+            throw new NotSupportedException("ArchetypeRefConverter only reads.");
         }
     }
 

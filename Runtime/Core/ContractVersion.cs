@@ -27,7 +27,7 @@ namespace PlaifulSdk
         public const string DeprecatedHeaderName = "X-Plaiful-Contract-Deprecated";
 
         /// <summary>This SDK's own version (the UPM package version).</summary>
-        public const string SdkVersion = "0.6.0";
+        public const string SdkVersion = "0.7.0";
 
         /// <summary>The watch every <see cref="ApiClient"/> and the live socket report to unless given their own.</summary>
         public static ContractWatch Shared { get; } = new ContractWatch();

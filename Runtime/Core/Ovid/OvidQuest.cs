@@ -9,9 +9,17 @@ namespace PlaifulSdk
     /// <summary>
     /// A quest (or a pushed interstitial encounter) as OVID delivers it: a small graph of atoms (<see cref="Entry"/>
     /// and <see cref="Nodes"/>), or the older linear <see cref="Stages"/> list. The typed fields are the contract's
-    /// (<c>ovid-client.md</c> §3.4); everything else the server sends is kept in <see cref="Extra"/>.
+    /// (<c>ovid-client.md</c> §3.4); everything else the server sends is kept in <see cref="Extra"/>, and the quest
+    /// exactly as it arrived is <see cref="Raw"/> (for a game that keeps its own parse).
     /// </summary>
+    /// <remarks>
+    /// Read with the server's known shapes tolerated (<see cref="OvidQuestConverter"/>): a member of an unexpected
+    /// shape is skipped, not the quest; an archetype reference sent as a bare uuid string is <c>{ archetype_uuid }</c>;
+    /// the id falls back from <c>questId</c> to <c>quest_id</c>, <c>PK</c> and <c>SK</c>; a legacy
+    /// <c>quest_context</c> is <c>standard</c> (<see cref="QuestContexts.Normalize"/>).
+    /// </remarks>
     [Preserve]
+    [JsonConverter(typeof(OvidQuestConverter))]
     public sealed class OvidQuest
     {
         /// <summary>The quest's id: send it as <c>quest_id</c> with every report.</summary>
@@ -35,7 +43,11 @@ namespace PlaifulSdk
         /// <summary>The quest type (for pricing rewards in the game), or null.</summary>
         [JsonProperty("questType")] public string QuestType { get; set; }
 
-        /// <summary><c>standard</c> (pulled), <c>interstitial</c> (pushed) or <c>recovery</c>.</summary>
+        /// <summary>
+        /// <c>standard</c> (pulled), <c>interstitial</c> (pushed) or <c>recovery</c>. A legacy value (<c>main_quest</c>,
+        /// <c>side_quest</c>, <c>bounty</c>, <c>exploration</c>, <c>daily_quest</c>) reads as <c>standard</c>; the
+        /// original is in <see cref="Raw"/>.
+        /// </summary>
         [JsonProperty("quest_context")] public string QuestContext { get; set; }
 
         /// <summary>The track the quest belongs to (group the journal by it), or null.</summary>
@@ -100,8 +112,34 @@ namespace PlaifulSdk
         /// <summary>For an interstitial: the parent quest and the phase it fired in.</summary>
         [JsonProperty("trigger")] public QuestTrigger Trigger { get; set; }
 
-        /// <summary>Every other field the server sent, kept as JSON.</summary>
+        /// <summary>
+        /// Every other field the server sent, kept as JSON (for example <c>summary</c>, <c>quest_intro</c>,
+        /// <c>questgiver_full</c>, <c>journal</c>, <c>dialogue_trees</c>, <c>archetype_references</c>, <c>destination</c>,
+        /// <c>villains</c>, the legacy <c>objectives</c>).
+        /// </summary>
         [JsonExtensionData] public IDictionary<string, JToken> Extra { get; set; } = new Dictionary<string, JToken>();
+
+        /// <summary>
+        /// The quest exactly as the server sent it, before the SDK read it (a legacy <c>quest_context</c>, a bare-string
+        /// archetype reference and every field are as they came). Null for a quest built in code. Hand it to your own
+        /// parser if you keep one.
+        /// </summary>
+        [JsonIgnore] public JObject Raw { get; set; }
+
+        /// <summary>
+        /// What the SDK couldn't read in this quest: it isn't a JSON object, or a node of its graph isn't. Empty for a
+        /// readable quest. <see cref="NarrativeValidator"/> rejects a quest with any, and says which.
+        /// </summary>
+        [JsonIgnore] public List<string> ReadProblems { get; } = new List<string>();
+
+        /// <summary>Where the quest leads (<c>destination</c>, an archetype reference; a bare uuid string is read as one), or null.</summary>
+        [JsonIgnore] public ArchetypeRef Destination => ArchetypeRef.From(Extra != null && Extra.TryGetValue("destination", out var d) ? d : null);
+
+        /// <summary>The objective's target (<c>objective.target</c>; a bare uuid string is read as one), or null.</summary>
+        [JsonIgnore] public ArchetypeRef ObjectiveTarget => ArchetypeRef.From(Objective?["target"]);
+
+        /// <summary>The quest's short summary (<c>summary</c>), or null.</summary>
+        [JsonIgnore] public string Summary => Extra != null && Extra.TryGetValue("summary", out var s) && s.Type == JTokenType.String ? (string)s : null;
 
         /// <summary>True when the quest carries a graph (play it from <see cref="Entry"/>).</summary>
         [JsonIgnore] public bool IsGraph => Nodes != null && Nodes.Count > 0 && !string.IsNullOrEmpty(Entry);
@@ -160,8 +198,10 @@ namespace PlaifulSdk
         }
 
         /// <summary>
-        /// Makes sure <see cref="QuestId"/> is set, from the server's own fields only (<c>questId</c>, <c>quest_id</c>,
-        /// or the last part of <c>PK</c> such as <c>QUEST#game#&lt;id&gt;</c>). Never invents one.
+        /// Makes sure <see cref="QuestId"/> is set, from the server's own fields only, in this order: <c>questId</c>,
+        /// <c>quest_id</c>, the last part of <c>PK</c> (<c>QUEST#game#&lt;id&gt;</c>), then <c>SK</c> (as it is when
+        /// it has no <c>#</c>; the last part of <c>QUEST#…#&lt;id&gt;</c>; never a <c>CHAIN#…</c> sort key). Never
+        /// invents one.
         /// </summary>
         /// <returns>False when the server sent no id: the quest can't be reported and should be dropped.</returns>
         public bool EnsureQuestId()
@@ -184,9 +224,116 @@ namespace PlaifulSdk
                         return true;
                     }
                 }
+
+                if (Extra.TryGetValue("SK", out var sk) && sk.Type == JTokenType.String)
+                {
+                    var s = (string)sk;
+                    if (s.Length > 0 && s.IndexOf('#') < 0)
+                    {
+                        QuestId = s;
+                        return true;
+                    }
+
+                    var parts = s.Split('#');
+                    if (s.StartsWith("QUEST#", StringComparison.Ordinal) && parts[parts.Length - 1].Length > 0)
+                    {
+                        QuestId = parts[parts.Length - 1];
+                        return true;
+                    }
+                }
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Reads a quest the SDK's way (what <see cref="OvidQuestConverter"/> does): null for a JSON null; for anything
+        /// that isn't an object, an empty quest whose <see cref="ReadProblems"/> says what arrived (so a validator can
+        /// reject it by name); otherwise the quest, with <see cref="Raw"/> set, its id resolved
+        /// (<see cref="EnsureQuestId"/>) and a legacy <c>quest_context</c> normalized.
+        /// </summary>
+        /// <param name="token">The quest's JSON.</param>
+        /// <param name="serializer">The serializer to read members with (its error handling applies); null uses the SDK's tolerant one.</param>
+        public static OvidQuest FromJson(JToken token, JsonSerializer serializer = null)
+        {
+            if (token == null || token.Type == JTokenType.Null || token.Type == JTokenType.Undefined) return null;
+            var quest = new OvidQuest();
+            if (!(token is JObject source))
+            {
+                quest.ReadProblems.Add("the quest is a JSON " + token.Type.ToString().ToLowerInvariant() + ", not an object");
+                return quest;
+            }
+
+            using (var reader = source.CreateReader())
+            {
+                (serializer ?? OvidJson.Serializer(null)).Populate(reader, quest);
+            }
+
+            quest.Raw = source;
+            quest.QuestContext = QuestContexts.Normalize(quest.QuestContext);
+            quest.EnsureQuestId();
+            quest.Nodes = quest.Nodes ?? new Dictionary<string, JObject>();
+            InspectNodes(source["nodes"], quest.ReadProblems);
+            return quest;
+        }
+
+        private static void InspectNodes(JToken nodes, List<string> problems)
+        {
+            if (nodes == null || nodes.Type == JTokenType.Null) return;
+            if (nodes is JObject map)
+            {
+                foreach (var p in map.Properties())
+                {
+                    if (!(p.Value is JObject)) problems.Add("node \"" + p.Name + "\" is a JSON " + p.Value.Type.ToString().ToLowerInvariant() + ", not an object");
+                }
+            }
+            else if (nodes is JArray list)
+            {
+                for (var i = 0; i < list.Count; i++)
+                {
+                    var node = list[i] as JObject;
+                    if (node == null) problems.Add("node #" + i + " of the nodes array is a JSON " + list[i].Type.ToString().ToLowerInvariant() + ", not an object");
+                    else if (node["id"]?.Type != JTokenType.String) problems.Add("node #" + i + " of the nodes array has no string id");
+                }
+            }
+            else
+            {
+                problems.Add("its nodes are a JSON " + nodes.Type.ToString().ToLowerInvariant() + ", not an object of node id to node");
+            }
+        }
+    }
+
+    /// <summary>The <c>quest_context</c> values, and the legacy ones the server still sends on old records.</summary>
+    public static class QuestContexts
+    {
+        /// <summary>A quest the player pulls (from <c>/v1/narrative</c>, an NPC, the pool).</summary>
+        public const string Standard = "standard";
+
+        /// <summary>An encounter OVID pushes over the live socket.</summary>
+        public const string Interstitial = "interstitial";
+
+        /// <summary>A recovery quest.</summary>
+        public const string Recovery = "recovery";
+
+        /// <summary>
+        /// The current value for <paramref name="context"/>: the legacy <c>main_quest</c>, <c>side_quest</c>,
+        /// <c>bounty</c>, <c>exploration</c> and <c>daily_quest</c> are <see cref="Standard"/>; anything else (null and
+        /// empty included) is returned as it is.
+        /// </summary>
+        public static string Normalize(string context)
+        {
+            if (string.IsNullOrEmpty(context)) return context;
+            switch (context.ToLowerInvariant())
+            {
+                case "main_quest":
+                case "side_quest":
+                case "bounty":
+                case "exploration":
+                case "daily_quest":
+                    return Standard;
+                default:
+                    return context;
+            }
         }
     }
 
@@ -390,6 +537,9 @@ namespace PlaifulSdk
     [Preserve]
     public sealed class DialogueNode
     {
+        /// <summary>The line's kind, when the server sends one (for example <c>npc</c>, <c>player</c>, <c>end</c>), or null.</summary>
+        [JsonProperty("type")] public string Type { get; set; }
+
         /// <summary>Who speaks (an NPC's name, or a persona id such as <c>persona:dispatcher</c>).</summary>
         [JsonProperty("speaker")] public string Speaker { get; set; }
 
@@ -420,10 +570,29 @@ namespace PlaifulSdk
         [JsonProperty("lore_payload")] public JToken LorePayload { get; set; }
     }
 
-    /// <summary>A reference to a record (an NPC, a place, an enemy): its table and uuid, and display overrides.</summary>
+    /// <summary>
+    /// A reference to a record (an NPC, a place, an enemy): its table and uuid, and display overrides. The server
+    /// sometimes sends only the uuid, as a bare string: that reads as <c>{ archetype_uuid }</c>.
+    /// </summary>
     [Preserve]
+    [JsonConverter(typeof(ArchetypeRefConverter))]
     public sealed class ArchetypeRef
     {
+        /// <summary>
+        /// A reference read from <paramref name="token"/>: an object, or a bare uuid string (<c>{ archetype_uuid }</c>).
+        /// Null for anything else.
+        /// </summary>
+        public static ArchetypeRef From(JToken token)
+        {
+            return OvidJson.ToObject<ArchetypeRef>(token);
+        }
+
+        /// <summary>The monster type, when the reference is to a creature, or null.</summary>
+        [JsonProperty("monster_type")] public string MonsterType { get; set; }
+
+        /// <summary>The creature type, or null.</summary>
+        [JsonProperty("creature_type")] public string CreatureType { get; set; }
+
         /// <summary>The record's table (collection).</summary>
         [JsonProperty("archetype_table")] public string ArchetypeTable { get; set; }
 

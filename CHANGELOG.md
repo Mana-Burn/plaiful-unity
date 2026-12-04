@@ -3,6 +3,89 @@
 All notable changes to this package are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-04
+
+PLAI-245 / PLAI-351: what Mana Burn needs to move onto the SDK, built as features every game gets. Still client contract
+0.1. The server side (ETags and `304` on `/game/{agent}` and `/game/ovid/map`, errors that keep their HTTP status on
+the resets) is built in PlaifulCMS and not deployed yet; against today's servers the SDK keeps a copy by age instead
+(below), and everything else works as described.
+
+### Added
+
+#### Records kept on the device
+
+- **A persistent records cache.** `Plaiful.Content.ListAsync(agent, ContentQuery query = null, ct)` keeps each list
+  (per gateway, agent and query; every page joined) on the same disk cache as the assets, with its `ETag`, data
+  version and download time. The next read sends `If-None-Match` on its first page only: a `304` serves the kept copy
+  with no download. Without an `ETag` (a product whose tables aren't versioned, or a server before this release) the
+  copy is used for 18 hours (`ContentCacheOptions.MaxAgeWithoutETag`) and then downloaded again; a first page with the
+  kept `X-Data-Version` ends a multi-page list early. Offline, or when the server refuses (`401`, `403`, `5xx`), the
+  kept copy is served. A kept file that can't be read is dropped and downloaded again, never thrown. A failure means
+  there was no copy to serve.
+- **`PlaifulResult<T>.Cache`** (`CacheInfo`: `Source` network, revalidated or cache; `IsStale`; `FetchedAtUtc`;
+  `ETag`; `Version`; `RefreshError`) and `FromCache`, on every result read through the cache.
+- **`ContentQuery`**: `Params` (passed through, sorted, URL-encoded; names are letters, digits, `_`, `.` and `-`;
+  `limit` and `last_key` stay the SDK's), `CacheOnly` (no network; no copy is `not_found` with server code
+  `not_cached`) and `Refresh` (download unconditionally). `ContentQuery.Where(name, value)`, `.With(name, value)`.
+- **`TryGetCached(agent, out items, query = null)`**: the kept list read from disk now, with no network, so a game
+  can boot from it. `TryGetCached(agent, uuid, out record)` for one record.
+- **`ListAsync<T>(agent, ContentQuery query, JsonSerializer serializer = null, ct)`**, typed lists with a query and the
+  game's own serializer.
+- **`GetAsync(agent, uuid)` is kept by uuid** and revalidated the same way. A `404` drops the kept copy; offline, the
+  kept record is served, or else the record from the agent's kept full list.
+- **Page size.** `ContentReaderOptions.PageSize` defaults to 1000 (was 500), from 1 to `MaxPageSize` (1000). Paging
+  always continues with `last_key` until a page has none (the gateway's scan stops at 1 MB, so a 1000-record page can
+  hold fewer).
+- In WebGL builds `If-None-Match` is off unless the game sets `ContentCacheOptions.SendIfNoneMatch = true` (a header
+  the gateway's CORS rules don't allow would fail the browser's preflight); copies are refreshed by age there.
+
+#### OVID
+
+- **The map is kept too.** `Plaiful.Ovid.GetMapAsync(locationType, limit)` keeps the reply per location type and
+  product, revalidates it with its (weak) `ETag` and serves it offline; `GetMapAsync(locationType, limit,
+  CacheReadMode)` for cache-only or a fresh download; `TryGetCachedMap(locationType, out map)` at boot.
+  `OvidClientOptions.MapCache`. `MapPlace` types `Shops`, `NeedsCuration`, `DungeonType` and `RuinType`, and
+  `TryGetPosition(out x, out y)`; every other field stays in `Extra`.
+- **Resets.** `ResetSeriesAsync(seriesId)` (`POST /v1/reset-series`), `ResetProgressAsync()` (`/v1/reset-progress`)
+  and `ResetDeliveryAsync()` (`/v1/reset-delivery`), each with the product and the player's uid, never retried.
+- **The quest pool.** `GetQuestPoolAsync(NarrativeRequest)`: the quests this player can take now, to preview, as a
+  `/v1/narrative` request with `request_type: "QUEST"` (`GET /ovid/quests` is a staff route a game's token can't use).
+- **`SendAsync(method, path, JObject body = null)`** for an OVID route the SDK has no call for: the player's token (a
+  bare `403` refreshes it once), `product` and `player_id` set in a body, `?product=` on a `GET` or `DELETE`, retries
+  for a `GET` only, the result on the main thread. The path must be relative and stay on its route
+  (`OvidRequests.CheckPath`: no scheme, host, `..`, encoded slash, backslash or fragment); anything else throws.
+- **`OvidQuest.Raw`**: every quest the SDK hands out (`/v1/narrative`, NPC offers, pushes, the pool) carries the JSON
+  exactly as the server sent it, so a game can keep its own parse. `RejectedQuest.Raw` too.
+- **Typed where it was cheap:** `OvidQuest.Destination`, `ObjectiveTarget` and `Summary` (read from `Extra`, which
+  keeps them); `ArchetypeRef.MonsterType` and `CreatureType`; `DialogueNode.Type`.
+
+### Changed
+
+- **The server's quest shapes are tolerated** (`OvidQuestConverter`, `ArchetypeRefConverter`, wherever a quest is
+  read): an archetype reference sent as a bare uuid string is `{ archetype_uuid }` (it was dropped); one quest in a
+  list that isn't an object costs only itself; the id falls back from `questId` to `quest_id`, `PK` and now `SK`
+  (never a `CHAIN#` sort key); a legacy `quest_context` (`main_quest`, `side_quest`, `bounty`, `exploration`,
+  `daily_quest`) reads as `standard` (`QuestContexts.Normalize`; the original is in `Raw`).
+- **A broken quest is rejected loudly, and says exactly why.** `RejectedQuest.Code` (`QuestRejections`:
+  `not_an_object`, `no_quest_id`, `wrong_product`, `unreadable_node`, `no_entry`, `entry_missing`, `untyped_node`,
+  `graph_only`, `nothing_to_play`, `atom_not_playable`) and a reason that names the node, the field or the value (a
+  dangling entry lists the graph's nodes). A graph node that isn't an object used to be dropped quietly; the quest is
+  now rejected with `unreadable_node`. `NarrativeValidator.Check(quest, options, out code)` and
+  `Validate(List<OvidQuest>, options, rejected)`.
+- `ApiClient.SendAsync`: a `304` to a request that carries `If-None-Match` is a success (status 304).
+- `ContentReader` takes the disk cache (`new ContentReader(api, apiBaseUrl, options, cache)`); `OvidRestClient` too.
+  `ListAsync(agent, CancellationToken)` keeps working.
+- The package's version is 0.7.0 (`package.json`, `ContractVersion.SdkVersion`).
+
+### Conformance
+
+Five new fixtures: `content-cache-etag` (keep, `If-None-Match` on the first page only, `304`, offline, a changed list,
+cache-only), `content-cache-no-etag` (the 18-hour fallback, a record by uuid served offline), `ovid-map-cache` (the weak
+ETag, `304`, offline, the synchronous read), `ovid-resets-and-send` (the three resets with the server's replies, the
+pool as a QUEST request, `SendAsync`, a `403 product_mismatch`), and `ovid-quest-tolerance` (an id from `PK`, a legacy
+context, a bare-string giver, and four quests rejected by code). Steps may say `"offline": true` (the network is down)
+and `clock.advance` moves the device's clock.
+
 ## [0.6.0] - 2026-11-30
 
 PLAI-246: the platform gaps the SDK found. Still client contract 0.1.

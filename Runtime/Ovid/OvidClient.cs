@@ -45,10 +45,63 @@ namespace PlaifulSdk
             return Main(Rest.GetPlayerAsync(cancellationToken));
         }
 
-        /// <summary><c>GET /game/ovid/map</c>: the game's places (session start). Set <paramref name="limit"/> above the number of places.</summary>
+        /// <summary>
+        /// <c>GET /game/ovid/map</c>: the game's places (session start). Set <paramref name="limit"/> above the number of
+        /// places. Kept on disk per location type, revalidated with its <c>ETag</c>, and served offline or when the
+        /// server refuses (see <see cref="PlaifulResult{T}.Cache"/>).
+        /// </summary>
         public Task<PlaifulResult<OvidMap>> GetMapAsync(string locationType = null, int limit = 500, CancellationToken cancellationToken = default)
         {
             return Main(Rest.GetMapAsync(locationType, limit, cancellationToken));
+        }
+
+        /// <summary><c>GET /game/ovid/map</c>, reading the kept copy as <paramref name="mode"/> says (only it, or a fresh download).</summary>
+        public Task<PlaifulResult<OvidMap>> GetMapAsync(string locationType, int limit, CacheReadMode mode, CancellationToken cancellationToken = default)
+        {
+            return Main(Rest.GetMapAsync(locationType, limit, mode, cancellationToken));
+        }
+
+        /// <summary>The kept copy of the map for <paramref name="locationType"/>, read from disk now with no network. False when there's none.</summary>
+        public bool TryGetCachedMap(string locationType, out OvidMap map)
+        {
+            return Rest.TryGetCachedMap(locationType, out map);
+        }
+
+        /// <summary>
+        /// The quests this player can take now, to preview (<c>POST /v1/narrative</c>, <c>request_type: "QUEST"</c>),
+        /// after the SDK's checks. Nothing is accepted until <see cref="StartQuestAsync"/>.
+        /// </summary>
+        public Task<PlaifulResult<IReadOnlyList<OvidQuest>>> GetQuestPoolAsync(NarrativeRequest request, CancellationToken cancellationToken = default)
+        {
+            return Main(Rest.GetQuestPoolAsync(request, cancellationToken));
+        }
+
+        /// <summary><c>POST /v1/reset-series</c>: the player's progress through one series starts over (then <see cref="ResetDeliveryAsync"/>).</summary>
+        public Task<PlaifulResult<JObject>> ResetSeriesAsync(string seriesId, CancellationToken cancellationToken = default)
+        {
+            return Main(Rest.ResetSeriesAsync(seriesId, cancellationToken));
+        }
+
+        /// <summary><c>POST /v1/reset-progress</c>: every quest's progress for the player is wiped (clear your quest log too; then <see cref="ResetDeliveryAsync"/>).</summary>
+        public Task<PlaifulResult<JObject>> ResetProgressAsync(CancellationToken cancellationToken = default)
+        {
+            return Main(Rest.ResetProgressAsync(cancellationToken));
+        }
+
+        /// <summary><c>POST /v1/reset-delivery</c>: the server forgets what it delivered this window.</summary>
+        public Task<PlaifulResult<JObject>> ResetDeliveryAsync(CancellationToken cancellationToken = default)
+        {
+            return Main(Rest.ResetDeliveryAsync(cancellationToken));
+        }
+
+        /// <summary>
+        /// Calls an OVID route the SDK has no method for: the player's token, <c>product</c> (and <c>player_id</c> in a
+        /// body), retries for a GET, the result on the main thread. The path is relative (<c>/v1/my-route</c>).
+        /// </summary>
+        /// <exception cref="ArgumentException">The method or path isn't one the SDK will send.</exception>
+        public Task<PlaifulResult<JToken>> SendAsync(string method, string path, JObject body = null, CancellationToken cancellationToken = default)
+        {
+            return Main(Rest.SendAsync(method, path, body, cancellationToken));
         }
 
         /// <summary><c>GET /ovid/public/{category}</c>: reviewed flavor content, no sign-in needed.</summary>

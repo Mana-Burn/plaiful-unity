@@ -1,0 +1,269 @@
+{
+  "fixture": "content-cache-etag",
+  "contract": "0.1",
+  "about": "A records list is kept on the device with its ETag. The next read sends If-None-Match on its first page only, and a 304 (no body) serves the kept copy. Offline, the kept copy is served and the result says it's stale and why. A changed list (a new ETag) is downloaded again. Cache-only reads never touch the network.",
+  "sources": [
+    "lambda/functions/generic-executor (strong ETag \"<version_id>\" = X-Data-Version on every page; If-None-Match with weak comparison; 304 with ETag and X-Data-Version and no body)",
+    "sdk-0.7.0-gaps.md §1"
+  ],
+  "config": {
+    "productId": "roadforge",
+    "apiBaseUrl": "https://abc123.execute-api.us-west-1.amazonaws.com",
+    "assetCdnUrl": "https://d1abcdef.cloudfront.net",
+    "ovidApiUrl": "https://ovid.example.com",
+    "prismWsUrl": "wss://ws.example.com/dev",
+    "analyticsIngestUrl": "https://ingest.example.com/roadforge/events",
+    "analyticsIngestKey": "ingest-key-dev",
+    "firebase": {
+      "projectId": "roadforge-fb",
+      "webApiKey": "fake-web-api-key",
+      "authDomain": "roadforge-fb.firebaseapp.com"
+    }
+  },
+  "vars": {
+    "uid": "kQ3vX9aB7cYp2LmN4rT8sW1zE6u2",
+    "idToken": "id-token-1",
+    "refreshedToken": "id-token-2",
+    "clientVersion": "1.0.0"
+  },
+  "args": {
+    "steps": [
+      {
+        "op": "content.list",
+        "agent": "monsters"
+      },
+      {
+        "op": "content.list",
+        "agent": "monsters"
+      },
+      {
+        "op": "content.list",
+        "agent": "monsters",
+        "offline": true
+      },
+      {
+        "op": "content.cached",
+        "agent": "monsters"
+      },
+      {
+        "op": "content.list",
+        "agent": "monsters"
+      },
+      {
+        "op": "content.list",
+        "agent": "places",
+        "query": {
+          "location_type": "RUIN"
+        },
+        "cacheOnly": true
+      }
+    ]
+  },
+  "http": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/monsters",
+        "query": {
+          "limit": "1000",
+          "last_key": "$absent"
+        },
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1",
+          "If-None-Match": "$absent"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+          "ETag": "\"v7\"",
+          "X-Data-Version": "v7"
+        },
+        "body": {
+          "items": [
+            {
+              "uuid": "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d01",
+              "name": "Rust Hound"
+            },
+            {
+              "uuid": "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d02",
+              "name": "Tin Warden"
+            }
+          ],
+          "count": 2,
+          "last_key": "cursor-2"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/monsters",
+        "query": {
+          "limit": "1000",
+          "last_key": "cursor-2"
+        },
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1",
+          "If-None-Match": "$absent"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+          "ETag": "\"v7\"",
+          "X-Data-Version": "v7"
+        },
+        "body": {
+          "items": [
+            {
+              "uuid": "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d03",
+              "name": "Glass Fox"
+            }
+          ],
+          "count": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/monsters",
+        "query": {
+          "limit": "1000",
+          "last_key": "$absent"
+        },
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1",
+          "If-None-Match": "\"v7\""
+        }
+      },
+      "response": {
+        "status": 304,
+        "headers": {
+          "Access-Control-Allow-Origin": "*",
+          "ETag": "\"v7\"",
+          "X-Data-Version": "v7"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "{apiBaseUrl}/game/monsters",
+        "query": {
+          "limit": "1000",
+          "last_key": "$absent"
+        },
+        "headers": {
+          "Authorization": "Bearer {idToken}",
+          "X-Plaiful-Contract": "0.1",
+          "If-None-Match": "\"v7\""
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*",
+          "ETag": "\"v8\"",
+          "X-Data-Version": "v8"
+        },
+        "body": {
+          "items": [
+            {
+              "uuid": "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d01",
+              "name": "Rust Hound"
+            },
+            {
+              "uuid": "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d04",
+              "name": "Ash Moth"
+            }
+          ],
+          "count": 2
+        }
+      }
+    }
+  ],
+  "expect": {
+    "steps": [
+      {
+        "ok": true,
+        "status": 200,
+        "uuids": [
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d01",
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d02",
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d03"
+        ],
+        "cache": {
+          "source": "network",
+          "stale": false,
+          "etag": "\"v7\"",
+          "version": "v7",
+          "refreshError": "$absent"
+        }
+      },
+      {
+        "ok": true,
+        "status": 304,
+        "uuids": [
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d01",
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d02",
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d03"
+        ],
+        "cache": {
+          "source": "revalidated",
+          "stale": false,
+          "etag": "\"v7\""
+        }
+      },
+      {
+        "ok": true,
+        "uuids": [
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d01",
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d02",
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d03"
+        ],
+        "cache": {
+          "source": "cache",
+          "stale": true,
+          "refreshError": "network"
+        }
+      },
+      {
+        "found": true,
+        "uuids": [
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d01",
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d02",
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d03"
+        ]
+      },
+      {
+        "ok": true,
+        "status": 200,
+        "uuids": [
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d01",
+          "6b1f0d1e-0a7c-4c55-8d0e-1f2a3b4c5d04"
+        ],
+        "cache": {
+          "source": "network",
+          "etag": "\"v8\"",
+          "version": "v8"
+        }
+      },
+      {
+        "ok": false,
+        "code": "not_found",
+        "serverCode": "not_cached",
+        "status": 0
+      }
+    ]
+  }
+}

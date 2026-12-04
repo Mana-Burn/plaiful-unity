@@ -105,21 +105,36 @@ namespace PlaifulSdk
     {
         /// <summary>Creates one.</summary>
         public RejectedQuest(OvidQuest quest, string reason)
+            : this(quest, reason, null)
+        {
+        }
+
+        /// <summary>Creates one with its reason's code.</summary>
+        public RejectedQuest(OvidQuest quest, string reason, string code)
         {
             Quest = quest;
             Reason = reason;
+            Code = code;
         }
 
-        /// <summary>The quest as it arrived (may be null).</summary>
+        /// <summary>The quest as the SDK read it (may be null).</summary>
         public OvidQuest Quest { get; }
 
-        /// <summary>Why it was dropped.</summary>
+        /// <summary>The quest exactly as the server sent it (<see cref="OvidQuest.Raw"/>), or null.</summary>
+        public JObject Raw => Quest?.Raw;
+
+        /// <summary>Why it was dropped, exactly: the node, the field or the value at fault.</summary>
         public string Reason { get; }
+
+        /// <summary>The reason as one of <see cref="QuestRejections"/>, or null.</summary>
+        public string Code { get; }
 
         /// <inheritdoc />
         public override string ToString()
         {
-            return (Quest?.QuestId ?? Quest?.Title ?? "(no id)") + ": " + Reason;
+            var name = Quest?.QuestId ?? Quest?.Title ?? "(no id)";
+            if (Quest?.QuestId != null && !string.IsNullOrEmpty(Quest.Title)) name += " \"" + Quest.Title + "\"";
+            return name + ": " + Reason + (Code != null ? " [" + Code + "]" : string.Empty);
         }
     }
 
@@ -407,8 +422,41 @@ namespace PlaifulSdk
         /// <summary>The quests active there, or null.</summary>
         [JsonProperty("active_quests")] public JToken ActiveQuests { get; set; }
 
+        /// <summary>Settlements: the place's shops, by slot (<c>{ slot: { … } }</c>), or null.</summary>
+        [JsonProperty("shops")] public JObject Shops { get; set; }
+
+        /// <summary>True when the place still needs a curator's look, or null when the server didn't say.</summary>
+        [JsonProperty("needs_curation")] public bool? NeedsCuration { get; set; }
+
+        /// <summary>The dungeon type, or null.</summary>
+        [JsonProperty("dungeon_type")] public string DungeonType { get; set; }
+
+        /// <summary>Ruins: the ruin type, or null.</summary>
+        [JsonProperty("ruin_type")] public string RuinType { get; set; }
+
         /// <summary>Every other field.</summary>
         [JsonExtensionData] public IDictionary<string, JToken> Extra { get; set; } = new Dictionary<string, JToken>();
+
+        /// <summary>The place's <c>position</c> (<c>{ x, y }</c>, numbers or numeric strings), when it has one.</summary>
+        public bool TryGetPosition(out double x, out double y)
+        {
+            x = 0;
+            y = 0;
+            return Position != null && Number(Position["x"], out x) && Number(Position["y"], out y);
+        }
+
+        private static bool Number(JToken t, out double value)
+        {
+            value = 0;
+            if (t == null) return false;
+            if (t.Type == JTokenType.Integer || t.Type == JTokenType.Float)
+            {
+                value = t.Value<double>();
+                return true;
+            }
+
+            return t.Type == JTokenType.String && double.TryParse((string)t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
+        }
     }
 
     /// <summary>What <c>POST /v1/quest-start</c> returns.</summary>

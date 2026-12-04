@@ -26,12 +26,14 @@ namespace PlaifulSdk.Tests.Conformance
         {
             var fixture = Fixture.Load(name);
             Assert.Equal(ContractVersion.Current, (string)fixture.Root["contract"]);
-            var rig = new Rig(fixture);
-            var observed = await Drivers.RunAsync(rig);
-            var problems = new List<string>(rig.Server.Problems);
-            problems.AddRange(rig.Server.Unused.Select(u => "never sent: " + u));
-            problems.AddRange(Match.Subset(fixture.Expect, observed, "expect"));
-            Assert.True(problems.Count == 0, name + ":\n  " + string.Join("\n  ", problems) + "\nobserved: " + observed.ToString(Newtonsoft.Json.Formatting.None));
+            using (var rig = new Rig(fixture))
+            {
+                var observed = await Drivers.RunAsync(rig);
+                var problems = new List<string>(rig.Server.Problems);
+                problems.AddRange(rig.Server.Unused.Select(u => "never sent: " + u));
+                problems.AddRange(Match.Subset(fixture.Expect, observed, "expect"));
+                Assert.True(problems.Count == 0, name + ":\n  " + string.Join("\n  ", problems) + "\nobserved: " + observed.ToString(Newtonsoft.Json.Formatting.None));
+            }
         }
 
         [Fact]

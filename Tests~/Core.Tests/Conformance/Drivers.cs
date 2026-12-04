@@ -12,8 +12,10 @@ namespace PlaifulSdk.Tests.Conformance
     /// Plaiful.Core and reports what the client saw as JSON (an "observation"), which the fixture's <c>expect</c> must
     /// match. Another SDK runs the same fixtures with its own drivers, reporting the same observation shape.
     /// </summary>
-    internal sealed class Rig
+    internal sealed class Rig : IDisposable
     {
+        private DiskCache _cache;
+
         public Rig(Fixture fixture)
         {
             Fixture = fixture;
@@ -52,6 +54,51 @@ namespace PlaifulSdk.Tests.Conformance
 
         public string Uid => Get(Fixture.Vars, "uid");
 
+        /// <summary>The device's disk cache for this fixture (a temp folder), with the fixture's clock.</summary>
+        public DiskCache Cache
+        {
+            get
+            {
+                if (_cache == null)
+                {
+                    CacheDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "plaiful-conformance", Guid.NewGuid().ToString("N"));
+                    _cache = new DiskCache(CacheDir, clock: () => Now.UtcDateTime);
+                }
+
+                return _cache;
+            }
+        }
+
+        public string CacheDir { get; private set; }
+
+        public ContentCacheOptions CacheOptions => new ContentCacheOptions { Clock = () => Now.UtcDateTime };
+
+        /// <summary>The same client with the network down: every request fails before it reaches the server.</summary>
+        public ApiClient OfflineApi => new ApiClient(new OfflineHttp(), Tokens, new ApiClientOptions
+        {
+            Contract = Contract,
+            Jitter = () => 0,
+            Clock = () => Now,
+            Delay = (d, ct) => Task.CompletedTask,
+        });
+
+        public ApiClient ApiFor(JObject step)
+        {
+            return step["offline"] != null && (bool)step["offline"] ? OfflineApi : Api;
+        }
+
+        public void Dispose()
+        {
+            if (CacheDir == null) return;
+            try
+            {
+                System.IO.Directory.Delete(CacheDir, true);
+            }
+            catch (System.IO.IOException)
+            {
+            }
+        }
+
         public LiveSession NewLive()
         {
             return new LiveSession(Config.prismWsUrl, Config.productId, () => Tokens, new LiveSessionOptions
@@ -66,6 +113,14 @@ namespace PlaifulSdk.Tests.Conformance
         private static string Get(Dictionary<string, string> vars, string key)
         {
             return vars.TryGetValue(key, out var v) ? v : null;
+        }
+
+        private sealed class OfflineHttp : IHttp
+        {
+            public Task<HttpResponse> SendAsync(HttpRequest request, CancellationToken cancellationToken)
+            {
+                return Task.FromResult(HttpResponse.Failed("offline"));
+            }
         }
     }
 
@@ -122,6 +177,32 @@ namespace PlaifulSdk.Tests.Conformance
                     return Res(r, v => new JObject { ["record"] = v });
                 }
 
+                // ── Records through the device's cache (0.7) ────────────────────────────────────────────────────────
+                case "content.list":
+                {
+                    var reader = new ContentReader(rig.ApiFor(s), c.apiBaseUrl, new ContentReaderOptions { PageSize = (int?)s["pageSize"] ?? 1000, Cache = rig.CacheOptions }, rig.Cache);
+                    var r = await reader.ListAsync((string)s["agent"], Query(s));
+                    return Cached(r, v => new JObject { ["uuids"] = new JArray(v.Select(x => (string)x["uuid"])) });
+                }
+
+                case "content.get":
+                {
+                    var reader = new ContentReader(rig.ApiFor(s), c.apiBaseUrl, new ContentReaderOptions { Cache = rig.CacheOptions }, rig.Cache);
+                    var r = await reader.GetAsync((string)s["agent"], (string)s["uuid"]);
+                    return Cached(r, v => new JObject { ["record"] = v });
+                }
+
+                case "content.cached":
+                {
+                    var reader = new ContentReader(rig.Api, c.apiBaseUrl, new ContentReaderOptions { Cache = rig.CacheOptions }, rig.Cache);
+                    var found = reader.TryGetCached((string)s["agent"], out var items, Query(s));
+                    return new JObject { ["found"] = found, ["uuids"] = found ? new JArray(items.Select(x => (string)x["uuid"])) : new JArray() };
+                }
+
+                case "clock.advance":
+                    rig.Now = rig.Now.AddHours((double)s["hours"]);
+                    return new JObject { ["now"] = rig.Now.UtcDateTime.ToString("o") };
+
                 // ── Player profile ──────────────────────────────────────────────────────────────────────────────────
                 case "profile.loadOrCreate":
                 {
@@ -150,15 +231,55 @@ namespace PlaifulSdk.Tests.Conformance
                     var r = await Ovid(rig).GetNarrativeAsync(request);
                     return Res(r, v => new JObject
                     {
-                        ["quests"] = new JArray(v.Quests.Select(q => new JObject
-                        {
-                            ["questId"] = q.QuestId,
-                            ["entry"] = q.EntryNode?.Type,
-                            ["atoms"] = new JArray(q.AtomTypes().OrderBy(x => x, StringComparer.Ordinal)),
-                        })),
+                        ["quests"] = new JArray(v.Quests.Select(Quest)),
                         ["rejected"] = v.Rejected.Count,
+                        ["rejectedCodes"] = new JArray(v.Rejected.Select(x => x.Code)),
                         ["encounters"] = v.Encounters.Count,
                     });
+                }
+
+                case "ovid.map":
+                {
+                    var r = await Ovid(rig, rig.ApiFor(s)).GetMapAsync((string)s["locationType"], (int?)s["limit"] ?? 500);
+                    return Cached(r, v => new JObject
+                    {
+                        ["places"] = new JArray(v.Locations.Select(p => p.SourceUuid)),
+                        ["names"] = new JArray(v.Locations.Select(p => p.Name)),
+                    });
+                }
+
+                case "ovid.cachedMap":
+                {
+                    var found = Ovid(rig).TryGetCachedMap((string)s["locationType"], out var map);
+                    return new JObject { ["found"] = found, ["places"] = found ? new JArray(map.Locations.Select(p => p.SourceUuid)) : new JArray() };
+                }
+
+                case "ovid.resetSeries":
+                    return Res(await Ovid(rig).ResetSeriesAsync((string)s["series"]), v => v);
+
+                case "ovid.resetProgress":
+                    return Res(await Ovid(rig).ResetProgressAsync(), v => v);
+
+                case "ovid.resetDelivery":
+                    return Res(await Ovid(rig).ResetDeliveryAsync(), v => v);
+
+                case "ovid.questPool":
+                {
+                    var t = (JObject)s["temporal"];
+                    var r = await Ovid(rig).GetQuestPoolAsync(new NarrativeRequest
+                    {
+                        RequestType = (string)s["requestType"] ?? NarrativeRequestTypes.Quest,
+                        TemporalContext = new TemporalContext((int)t["macro"], (int)t["meso"], (int)t["week"]),
+                        Settlement = (string)s["settlement"],
+                        ForceRefresh = s["forceRefresh"] != null && (bool)s["forceRefresh"],
+                    });
+                    return Res(r, v => new JObject { ["quests"] = new JArray(v.Select(Quest)) });
+                }
+
+                case "ovid.send":
+                {
+                    var r = await Ovid(rig).SendAsync((string)s["method"], (string)s["path"], s["body"] as JObject);
+                    return Res(r, v => new JObject { ["reply"] = v });
                 }
 
                 case "ovid.start":
@@ -354,6 +475,51 @@ namespace PlaifulSdk.Tests.Conformance
             return o;
         }
 
+        private static JObject Quest(OvidQuest q)
+        {
+            return new JObject
+            {
+                ["questId"] = q.QuestId,
+                ["entry"] = q.EntryNode?.Type,
+                ["atoms"] = new JArray(q.AtomTypes().OrderBy(x => x, StringComparer.Ordinal)),
+                ["context"] = q.QuestContext,
+                ["rawContext"] = q.Raw?["quest_context"],
+                ["giver"] = q.QuestGiver?.ArchetypeUuid,
+                ["hasRaw"] = q.Raw != null,
+            };
+        }
+
+        private static ContentQuery Query(JObject step)
+        {
+            var q = new ContentQuery
+            {
+                CacheOnly = step["cacheOnly"] != null && (bool)step["cacheOnly"],
+                Refresh = step["refresh"] != null && (bool)step["refresh"],
+            };
+            foreach (var p in ((JObject)step["query"] ?? new JObject()).Properties()) q.With(p.Name, (string)p.Value);
+            return q;
+        }
+
+        /// <summary>A result read through the cache: <see cref="Res"/> plus where the value came from.</summary>
+        private static JObject Cached<T>(PlaifulResult<T> r, Func<T, JToken> map)
+        {
+            var o = Res(r, map);
+            if (r.Ok && r.Cache != null)
+            {
+                var cache = new JObject
+                {
+                    ["source"] = r.Cache.Source.ToString().ToLowerInvariant(),
+                    ["stale"] = r.Cache.IsStale,
+                };
+                if (r.Cache.ETag != null) cache["etag"] = r.Cache.ETag;
+                if (r.Cache.Version != null) cache["version"] = r.Cache.Version;
+                if (r.Cache.RefreshError != null) cache["refreshError"] = r.Cache.RefreshError.Code;
+                o["cache"] = cache;
+            }
+
+            return o;
+        }
+
         private static ProfileClient Profile(Rig rig)
         {
             return new ProfileClient(rig.Api, rig.Config.apiBaseUrl, () => rig.Uid, rig.Config.productId, rig.Config.firebase?.projectId);
@@ -364,9 +530,10 @@ namespace PlaifulSdk.Tests.Conformance
             return new JObject { ["version"] = p.ProfileVersion, ["playerId"] = p.PlayerId, ["clientState"] = p.ClientState };
         }
 
-        private static OvidRestClient Ovid(Rig rig)
+        private static OvidRestClient Ovid(Rig rig, ApiClient api = null)
         {
-            return new OvidRestClient(rig.Api, rig.Config.ovidApiUrl, rig.Config.productId, () => rig.Uid);
+            return new OvidRestClient(api ?? rig.Api, rig.Config.ovidApiUrl, rig.Config.productId, () => rig.Uid,
+                new OvidClientOptions { MapCache = rig.CacheOptions }, rig.Cache);
         }
 
         private static WalletRestClient Wallet(Rig rig)

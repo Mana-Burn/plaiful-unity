@@ -8,7 +8,7 @@ Plaiful** signs you in, writes the settings and checks the setup.
 
 Unity 2021.3 (from 2021.3.45f2), 2022.3 LTS and Unity 6. Apache-2.0.
 
-Version 0.6.0. It implements client contract 0.1. What's in each version, and what's proven so far, is at the end
+Version 0.7.0. It implements client contract 0.1. What's in each version, and what's proven so far, is at the end
 ([What's in each version](#whats-in-each-version-and-whats-next), [What's proven](#whats-proven-and-what-isnt)).
 
 ## Install
@@ -20,7 +20,7 @@ https://github.com/Mana-Burn/plaiful-unity.git
 ```
 
 The URL alone gets the newest `main`. To stay on one version, add its tag, for example
-`https://github.com/Mana-Burn/plaiful-unity.git#v0.6.0`. Or add it to `Packages/manifest.json`:
+`https://github.com/Mana-Burn/plaiful-unity.git#v0.7.0`. Or add it to `Packages/manifest.json`:
 
 ```json
 "com.plaiful.sdk": "https://github.com/Mana-Burn/plaiful-unity.git"
@@ -146,6 +146,9 @@ reads the balance and claims a quest.
   never retried automatically, except the ones the server records once (wallet claims, spends and reports, a THESPIS
   memory reset). A `401` refreshes the player's token once and retries once.
 - Calls complete on Unity's main thread, so code that awaits on the main thread continues there.
+- **Offline first for what the game reads at boot.** Records and the OVID map are kept on the device. When the server
+  can't be reached, or refuses (`401`, `403`, `5xx`), the kept copy is served: the result is `Ok`, `FromCache` is
+  true, and `Cache.IsStale` and `Cache.RefreshError` say why it wasn't refreshed. A failure means there was no copy.
 - **The contract version.** Every call sends `X-Plaiful-Contract` (the version this SDK implements, `ContractVersion.Current`)
   and reads the server's from the answer. The SDK warns once in the console when the server's major is ahead of its
   own, and once when the server lists its version as deprecated (`X-Plaiful-Contract-Deprecated`): update the SDK then.
@@ -155,7 +158,35 @@ reads the balance and claims a quest.
 
 `Plaiful.Content.ListAsync(agent)` reads every record of a SmartBuilder agent from the product's own gateway
 (`GET {apiBaseUrl}/game/{agent}`), page by page. Use the bare agent name (`npc-portraits`, never `ironheads-npc-portraits`).
-Records come back as `JObject`, or as your own class with `ListAsync<T>`. `GetAsync(agent, uuid)` reads one.
+Records come back as `JObject`, or as your own class with `ListAsync<T>` (pass your own `JsonSerializer` for your
+attributes and converters). `GetAsync(agent, uuid)` reads one.
+
+```csharp
+// At boot: start from the copy on the device (no network), then refresh it.
+if (Plaiful.Content.TryGetCached("monsters", out var kept)) world.Load(kept);
+var monsters = await Plaiful.Content.ListAsync("monsters");                 // a 304 when nothing changed
+if (monsters.Ok && !monsters.FromCache) world.Load(monsters.Value);
+
+var ruins = await Plaiful.Content.ListAsync<Ruin>("places", ContentQuery.Where("location_type", "RUIN"), mySerializer);
+```
+
+- **Kept on the device.** Every list (per agent and query, every page joined) and every record read by uuid is kept on
+  the same disk cache as the assets, with its `ETag`, data version and download time. The next read sends
+  `If-None-Match` on its first page: a `304` serves the kept copy with no download. A gateway that sends no `ETag` (a
+  product whose tables aren't versioned yet) can't be asked, so its copy is used for 18 hours
+  (`ContentReaderOptions.Cache.MaxAgeWithoutETag`) and then downloaded again. A kept file that can't be read is dropped
+  and downloaded again.
+- **What came back.** `result.Cache` says where: `Network`, `Revalidated` (the server said it's current) or `Cache`
+  (served without the server's word), with `IsStale`, `FetchedAtUtc`, `ETag`, `Version` and `RefreshError`.
+- **`ContentQuery`**: `Params` are passed to the route (sorted and URL-encoded; names are letters, digits, `_`, `.`
+  and `-`; `limit` and `last_key` are the SDK's). `CacheOnly` reads only the kept copy (no copy: `not_found`, server
+  code `not_cached`); `Refresh` downloads again unconditionally.
+- **`TryGetCached(agent, out items, query)`** and **`TryGetCached(agent, uuid, out record)`** read the kept copy
+  synchronously, with no network. `GetAsync` offline serves the kept record, or the record from the agent's kept list.
+- **Pages** are 1000 records (`ContentReaderOptions.PageSize`, 1 to 1000). A page can hold fewer (the gateway stops a
+  scan at 1 MB), so paging always continues until a page has no `last_key`.
+- **WebGL:** `If-None-Match` is off unless you set `ContentCacheOptions.SendIfNoneMatch = true` (a header the
+  gateway's CORS rules don't allow fails the browser's preflight). Copies are then refreshed by age.
 
 ### Assets
 
@@ -238,15 +269,30 @@ config's `productId` and the player's **uid** as `player_id` (never an email); t
 (`403 product_mismatch` / `player_mismatch`). A bare `403` (a rejected token) refreshes the token once and retries
 once.
 
-- **Session start:** `GetPlayerAsync()` (`/ovid/player/{uid}`), `GetMapAsync("SETTLEMENT", 500)` (`/game/ovid/map`;
-  the limit counts every row, so set it above your place count), `GetPublicAsync("missions")` (no sign-in).
+- **Session start:** `GetPlayerAsync()` (`/ovid/player/{uid}`; `Profile` is null for a player OVID hasn't seen),
+  `GetMapAsync("SETTLEMENT", 500)` (`/game/ovid/map`; the limit counts every row, so set it above your place count),
+  `GetPublicAsync("missions")` (no sign-in).
+- **The map is kept on the device** per location type, like records: revalidated with its `ETag`, served offline or
+  when the server refuses (`result.Cache` says so). `TryGetCachedMap("SETTLEMENT", out var map)` reads it at boot with
+  no network; `GetMapAsync(type, limit, CacheReadMode.Refresh)` downloads again. `MapPlace` has `SourceUuid`, `Name`,
+  `Position` (`TryGetPosition(out x, out y)`), `Shops`, `NeedsCuration`, `DungeonType`, `RuinType`, and every other
+  field in `Extra`.
 - **What's on offer:** `GetNarrativeAsync(request)` (`/v1/narrative`: entering a settlement, after each resolution)
   and `GetNpcOffersAsync(request)` (`/v1/npc-offers`). `NarrativeContextBuilder` builds the request from your game's
   clock, quest log, tags and level. These reads are retried on `503` and the like (they're safe to repeat).
 - **Checks before you see a quest:** each must have the server's id, be your product's, and have something to play (a
-  graph whose `entry` exists, or `stages`). Set `PlaifulStartOptions.Ovid.Validation.PlayableAtoms` to your
-  declaration's `atoms.allowed` and a quest using any other atom is dropped too. Dropped quests are in
-  `response.Rejected` with the reason, and logged.
+  graph whose `entry` exists and whose nodes are all readable and typed, or `stages`). Set
+  `PlaifulStartOptions.Ovid.Validation.PlayableAtoms` to your declaration's `atoms.allowed` and a quest using any other
+  atom is dropped too. A quest is never lost quietly: dropped quests are in `response.Rejected` with the exact reason
+  (the node, the field, the value), a `Code` (`QuestRejections`: `entry_missing`, `unreadable_node`, `no_quest_id`…)
+  and the quest's `Raw` JSON, and they're logged.
+- **What the server has sent, read anyway:** an archetype reference as a bare uuid string is `{ archetype_uuid }`; one
+  quest in a list that isn't an object costs only itself; the id comes from `questId`, `quest_id`, `PK` or `SK`; a
+  legacy `quest_context` (`main_quest`, `side_quest`, `bounty`, `exploration`, `daily_quest`) reads as `standard`.
+- **Your own parse:** every quest the SDK hands you (narrative, NPC offers, pushes, the pool) has `quest.Raw`, the JSON
+  exactly as the server sent it. Fields the SDK doesn't type are in `quest.Extra` (`summary`, `quest_intro`,
+  `questgiver_full`, `journal`, `dialogue_trees`, `archetype_references`, `villains`…); `Destination`,
+  `ObjectiveTarget` and `Summary` read the common ones.
 - **Playing the graph:** `quest.EntryNode`, `quest.GetNode(id)`; each `QuestNode` has its atom (`Type`), `Goto`,
   `Exits` (branch), `Dialogue` (`DialogueTree`), `GiftItem`, `Optional`, and every atom's own fields in `Raw`.
   `node.StageType` is the stage word to report (`ask`, `explore`, `encounter`, `return`; none for `branch`).
@@ -256,6 +302,15 @@ once.
   every quest that ends, `ResolveEncounterAsync`, `DiscoverLoreAsync` (catalog ids), `VoteAsync` (1 to 5),
   `ReportWorldStateAsync` (`/v1/state-report`).
 - **Lore:** `GetCodexAsync()`, `GetWorldCodexAsync()`, `GetEligibleLoreAsync(region, limit, npc)`.
+- **A pool to preview:** `GetQuestPoolAsync(request)` is the quests this player can take now (a `/v1/narrative` request
+  with `request_type: "QUEST"`; set `Settlement` for one place and `ForceRefresh` to include quests already delivered
+  this window). Nothing is accepted until `StartQuestAsync`.
+- **Resets (debug, "new game"):** `ResetSeriesAsync(seriesId)`, `ResetProgressAsync()` (clear your own quest log too:
+  the narrative request sends it), then `ResetDeliveryAsync()` so the next narrative delivers again. Never retried.
+- **A route the SDK has no call for:** `SendAsync("POST", "/v1/my-route", body)` sends it with the player's token,
+  `product` and `player_id` in the body (`?product=` on a `GET` or `DELETE`), retries for a `GET` only, and the result
+  on the main thread. The path is relative and stays on OVID (no scheme, host, `..` or encoded slash): anything else
+  throws.
 
 A value the server would refuse (an unknown `request_type`, a stage word that isn't one, a rating of 7) fails locally
 with `bad_request` and server code `invalid_request`: nothing is sent.
@@ -360,7 +415,8 @@ seconds or at 20 events, on focus loss and on quit, and kept through outages; `4
 | **In 0.3** | `Plaiful.Live` (the live socket: handshake, heartbeat, reconnect, the router as events, ack and nack, state reports; native and WebGL transports), `Plaiful.Ovid` (the session reads, `/v1/narrative` and npc-offers with the quest checks, quest start, stage and resolution, encounters, lore and the codex, votes, state reports), the Quickstart's third part |
 | **In 0.4** | `Plaiful.Thespis` (lines to characters over the live socket: streamed replies, deltas, mood, guided tasks, cancellation, refusals, local generation; memory reset), `Plaiful.Wallet` (balances, history, quest claims, spends, reports; the offline outbox), the Quickstart's fourth part |
 | **In 0.5** | `plaiful init` writing the config for a Unity repo and the editor importing it, the prod guard for CI, the conformance suite, CI (dotnet, and EditMode on 2021.3, 2022.3 and 6), the WebGL quickstart proven in a browser, fixes for 2021.3 WebGL and iOS builds |
-| **In 0.6** (not released) | Apple and Play Games sign-in through Plaiful, the game's mobile apps in the config, the contract version read back, THESPIS streaming with turn ids and the server's line cap, a wallet claim that names its completion, two more socket refusals |
+| **In 0.6** | Apple and Play Games sign-in through Plaiful, the game's mobile apps in the config, the contract version read back, THESPIS streaming with turn ids and the server's line cap, a wallet claim that names its completion, two more socket refusals |
+| **In 0.7** | Records and the OVID map kept on the device (ETag and `304`, an 18-hour fallback, served offline, read synchronously at boot), `ContentQuery`, 1000-record pages, the three OVID resets, the quest pool, `SendAsync` for any OVID route, `OvidQuest.Raw`, the server's quest shapes tolerated, every rejected quest named with a code |
 | **U5** | Mana Burn on the SDK. Not started: it waits for Mana Burn's players to move from their email to their Firebase uid, and for Mana Burn's client to send the product and a real token on the socket |
 
 ## What's proven, and what isn't
@@ -369,7 +425,8 @@ Proven:
 
 - THESPIS, live, on a test game's dev (ShatterDelve).
 - The WebGL quickstart, in a browser, built with Unity 6.
-- The 52 EditMode tests, in Unity 6, in a local project.
+- The 53 EditMode tests, in Unity 6, in a local project (0.7.0). The THESPIS streaming test is timing-sensitive: it
+  sometimes misses the chunk and passes on a rerun.
 - The dotnet tests and the conformance suite, on every push (GitHub Actions).
 
 Not proven yet:
@@ -385,6 +442,10 @@ config, the contract version on answers, word-by-word THESPIS replies, the line 
 check. `plaiful sign-in` waits for the next CLI. Until then Apple and Play Games sign-in fail (`not_found` while the
 route isn't there, `not_configured` while the game's settings aren't), THESPIS replies come in one piece, and the
 SDK has no server version to compare. Everything else works today.
+
+Parts of 0.7 wait for the platform release with PLAI-245's server side: the `ETag`s and `304`s on `/game/{agent}` and
+`/game/ovid/map`. Until then a kept copy is refreshed by age (18 hours) instead of revalidated, and served offline as
+described.
 
 Not done: an OpenUPM listing, and a tagged release.
 
@@ -407,14 +468,15 @@ WebSocket server.
 
 ### The conformance suite
 
-`Tests~/Conformance/v0.1/` holds the contract as data: one JSON file per scenario (config, the asset URL rule, records,
-the profile, OVID, the live socket, THESPIS, analytics, the wallet, the contract version). Each names the steps a client takes, every request
+`Tests~/Conformance/v0.1/` holds the contract as data: one JSON file per scenario (config, the asset URL rule, records and their device cache,
+the profile, OVID (its map cache, resets and quest shapes too), the live socket, THESPIS, analytics, the wallet, the contract version). Each names the steps a client takes, every request
 or socket frame it must send, the server's answers (recorded from the server code, or from its golden tests with the
 prose replaced, in `recorded/`), and what the client must end up with. `dotnet test` runs them against a mock server
 (`Tests~/Core.Tests/Conformance`).
 
 A request matches when it has every field the fixture lists (others are allowed); `"$any"` means present and
-`"$absent"` means missing; `{name}` is a value from the fixture's `config` or `vars`. The files are engine-neutral: another
+`"$absent"` means missing; `{name}` is a value from the fixture's `config` or `vars`. A step with `"offline": true` runs
+with the network down (no request reaches the server), and `clock.advance` moves the device's clock (the cache's age). The files are engine-neutral: another
 SDK runs them with its own driver. They live here until the platform publishes a contract spec.
 
 ### CI

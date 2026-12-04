@@ -110,7 +110,8 @@ namespace PlaifulSdk
         }
 
         /// <summary>
-        /// Sends a request with the platform's rules and returns the raw response. Any status outside 2xx is a failure.
+        /// Sends a request with the platform's rules and returns the raw response. Any status outside 2xx is a failure,
+        /// except <c>304 Not Modified</c> to a request that carries <c>If-None-Match</c> (a success with status 304).
         /// </summary>
         public Task<PlaifulResult<HttpResponse>> SendAsync(HttpRequest request, AuthMode auth = AuthMode.Required, CancellationToken cancellationToken = default)
         {
@@ -212,6 +213,12 @@ namespace PlaifulSdk
                     return PlaifulResult<HttpResponse>.Failure(response.TimedOut
                         ? PlaifulError.Timeout("The request to " + where + " timed out.")
                         : PlaifulError.Network("Couldn't reach " + where + " (" + response.TransportError + ")."));
+                }
+
+                // A conditional request (If-None-Match) answered "unchanged": the caller serves its kept copy.
+                if (response.Status == 304 && request.Headers.ContainsKey("If-None-Match"))
+                {
+                    return PlaifulResult<HttpResponse>.Success(response, 304);
                 }
 
                 if (!response.IsSuccess) return PlaifulResult<HttpResponse>.Failure(ErrorFrom(response));
