@@ -8,41 +8,102 @@ Plaiful** signs you in, writes the settings and checks the setup.
 
 Unity 2021.3 (from 2021.3.45f2), 2022.3 LTS and Unity 6. Apache-2.0.
 
-Version 0.7.0. It implements client contract 0.1. What's in each version, and what's proven so far, is at the end
-([What's in each version](#whats-in-each-version-and-whats-next), [What's proven](#whats-proven-and-what-isnt)).
+Version 0.7.0. It implements client contract 0.1. What's in each version, what's live on the platform and what's
+proven so far is at the end ([What's in each version](#whats-in-each-version-and-whats-next),
+[What's live](#whats-live-on-the-platform), [What's proven](#whats-proven-and-what-isnt)).
 
 ## Install
 
-In Unity, **Window › Package Manager › + › Add package from git URL**, and paste:
+The repo is public. Each version is a Git tag: `v0.5.0`, `v0.6.0` and `v0.7.0` so far. Install by Git URL, pinned to
+a tag.
+
+In Unity, open **Window › Package Manager › + › Add package from git URL**, and paste:
 
 ```
-https://github.com/Mana-Burn/plaiful-unity.git
+https://github.com/Mana-Burn/plaiful-unity.git#v0.7.0
 ```
 
-The URL alone gets the newest `main`. To stay on one version, add its tag, for example
-`https://github.com/Mana-Burn/plaiful-unity.git#v0.7.0`. Or add it to `Packages/manifest.json`:
+Or add it to `Packages/manifest.json`:
 
 ```json
-"com.plaiful.sdk": "https://github.com/Mana-Burn/plaiful-unity.git"
+"com.plaiful.sdk": "https://github.com/Mana-Burn/plaiful-unity.git#v0.7.0"
 ```
 
-The repo is private for now: Git on your machine needs access to it.
+Keep the tag. Without it, Unity gets the newest `main`, which can change under you.
+
+**OpenUPM is coming.** OpenUPM is a public registry for Unity packages. The listing is submitted
+([openupm/openupm#7361](https://github.com/openupm/openupm/pull/7361)) and isn't live yet. Until it is, use the Git URL
+above. Once it's listed, either of these will work:
+
+- With the OpenUPM CLI (`npm install -g openupm-cli`), in the Unity project's folder: `openupm add com.plaiful.sdk`.
+- By hand, in `Packages/manifest.json` (once listed):
+
+  ```json
+  "scopedRegistries": [
+    { "name": "OpenUPM", "url": "https://package.openupm.com", "scopes": ["com.plaiful"] }
+  ],
+  "dependencies": {
+    "com.plaiful.sdk": "0.7.0"
+  }
+  ```
+
+## Your first hour
+
+From an empty Unity project to a signed-in player, your game's records and an analytics event. You need Unity
+(2021.3.45f2 or later, 2022.3 or 6), Node.js 18 or later for the CLI, and a Plaiful account that can manage the
+product. The game's Firebase project needs **Anonymous** sign-in on ([Sign-in](#sign-in-play-first-account-later)).
+
+1. **Make a Unity project** inside the game's repo: at the repo's root, or in a folder at its top level. That's where
+   `plaiful init` looks for it.
+2. **Add the package**, pinned to a tag ([Install](#install)):
+   `https://github.com/Mana-Burn/plaiful-unity.git#v0.7.0`.
+3. **Install the CLI and sign in.** The CLI is `plaiful`, Plaiful's command line. In a terminal:
+
+   ```
+   npm install -g @plaiful/cli
+   plaiful login
+   ```
+
+   `plaiful login` opens the Plaiful CMS in your browser. Approve it there. The sign-in lasts 12 hours.
+4. **Write the config.** In the game's repo, run `plaiful init <your product>`. It writes `.plaiful.json` and, in the
+   Unity project, `Assets/Plaiful/plaiful-config.json`. Switch back to Unity: the SDK imports that file into
+   `Assets/Plaiful/Resources/PlaifulConfig.asset`.
+5. **Check the setup.** Open **Window › Plaiful** and press **Validate setup** (a button in that window, not a menu of
+   its own). The window uses your `plaiful login`, so it doesn't ask again. Each line says what's fine and what's
+   missing. It signs an anonymous player in, reads one record, tries the profile route, and lists your product's
+   agents.
+6. **Import the Quickstart sample.** In **Window › Package Manager**, select **Plaiful SDK**, open **Samples**, and
+   press **Import** next to **Quickstart**.
+7. **Run it.** In a new scene, make two empty GameObjects. Add `QuickstartContent` to one and `QuickstartPlayer` to the
+   other. Set `QuickstartContent`'s **Agent** to one of your agents (Validate setup listed them), and press Play.
+   - The player is signed in: an anonymous player, with no screen. The same player comes back on the next Play.
+   - Your records: `QuickstartContent` lists the agent's records and shows the first one with an image.
+   - An analytics event: `QuickstartPlayer` sends `quickstart_started`, and `quickstart_clicked` on each **Click
+     (saves)**. Its **Analytics** line shows what the event queue last did: a batch acknowledged, a retry, a drop.
+   - The profile: **Click (saves)** saves a counter, and **Reload from server** reads it back.
+8. **When something's wrong**, look here, in this order:
+   - **Validate setup.** A failed line names the missing setting or the server's answer.
+   - **The Console.** The SDK logs a warning, with the reason, when sign-in, the live socket, a save or the device
+     cache goes wrong, and for every quest it rejects.
+   - **The result.** Every call returns a `PlaifulResult<T>`. Its `Error.Code`, `Error.ServerCode` and
+     `Error.Message` say what failed. `Plaiful.Auth.LastError` says why the start-up sign-in failed.
+   - **Common causes.** "No player signed in": the config has no Firebase web API key, or Anonymous sign-in is off in Firebase.
+     `403 not_approved`: the product's access list doesn't let anonymous players in yet; open its access mode in the
+     CMS. `not_found` on a list: use the agent's bare name (`npc-portraits`, not `mygame-npc-portraits`).
+   - **The docs.** `plaiful docs read unity-client` is Plaiful's guide to a Unity game. Then [Support](#support).
+
+The other two Quickstart parts need more of your product: `QuickstartLive` needs OVID, and `QuickstartCharacters`
+needs THESPIS characters and a wallet.
 
 ## Quickstart
 
 ### 1. Write the config
 
-From the terminal, in the game's repo:
-
-```
-plaiful login
-plaiful init <your product>
-```
-
-`plaiful init` sees the Unity project and writes `Assets/Plaiful/plaiful-config.json`: dev from Plaiful (with the dev
-analytics ingest key, for the product's editors), and staging and prod from their CDN copies once their CDN is known.
-The SDK imports it into `Assets/Plaiful/Resources/PlaifulConfig.asset` whenever Unity sees it change. Commit the
-asset; the JSON stays out of git (`plaiful init` adds it to `Assets/Plaiful/.gitignore`). `plaiful env` rewrites it.
+[Your first hour](#your-first-hour) writes it with the CLI: `plaiful login`, then `plaiful init <your product>` in the
+game's repo. `plaiful init` writes `Assets/Plaiful/plaiful-config.json`: dev from Plaiful (with the dev analytics ingest
+key, for the product's editors), and staging and prod from their CDN copies once their CDN is known. The SDK imports
+it into `Assets/Plaiful/Resources/PlaifulConfig.asset` whenever Unity sees it change. Commit the asset. The JSON stays
+out of git (`plaiful init` adds it to `Assets/Plaiful/.gitignore`). `plaiful env` rewrites it.
 
 Or from the editor:
 
@@ -417,40 +478,63 @@ seconds or at 20 events, on focus loss and on quit, and kept through outages; `4
 | **In 0.5** | `plaiful init` writing the config for a Unity repo and the editor importing it, the prod guard for CI, the conformance suite, CI (dotnet, and EditMode on 2021.3, 2022.3 and 6), the WebGL quickstart proven in a browser, fixes for 2021.3 WebGL and iOS builds |
 | **In 0.6** | Apple and Play Games sign-in through Plaiful, the game's mobile apps in the config, the contract version read back, THESPIS streaming with turn ids and the server's line cap, a wallet claim that names its completion, two more socket refusals |
 | **In 0.7** | Records and the OVID map kept on the device (ETag and `304`, an 18-hour fallback, served offline, read synchronously at boot), `ContentQuery`, 1000-record pages, the three OVID resets, the quest pool, `SendAsync` for any OVID route, `OvidQuest.Raw`, the server's quest shapes tolerated, every rejected quest named with a code |
-| **U5** | Mana Burn on the SDK. Not started: it waits for Mana Burn's players to move from their email to their Firebase uid, and for Mana Burn's client to send the product and a real token on the socket |
+| **U5** | Mana Burn on the SDK. Mana Burn's whole client runs on the SDK in dev (see [What's proven](#whats-proven-and-what-isnt)). Its prod waits for that move to finish |
+
+## What's live on the platform
+
+The server side of 0.6 and 0.7 is live in **dev and staging**, as of 2026-12-04. Prod gets it once Mana Burn, Plaiful's
+own game, has finished moving onto the SDK. Live in dev and staging:
+
+- **Apple and Play Games sign-in**, the routes behind `SignInWithAppleAsync` and `SignInWithPlayGamesAsync`. Each game
+  still needs its mobile sign-in set once: in the CMS (Provider keys › Mobile sign-in), or with `plaiful sign-in`
+  (CLI 0.24.0 or later). Until it's set, the call fails as `not_configured`.
+- **The game's mobile apps in the config** (`firebase.apps.android` and `.ios`). `plaiful env` brings them in.
+- **The contract version** on every answer (`X-Plaiful-Contract`).
+- **THESPIS replies word by word**, each frame tagged with its line's `turnId`.
+- **The THESPIS line cap.** The server counts each player's lines per hour. For now it only logs a line over the cap;
+  once it refuses, the line fails as `throttled`.
+- **The wallet's `instance_id`**: a claim that names its completion is paid once.
+- **`ETag` and `304` on `/game/{agent}` and `/game/ovid/map`**: a kept copy of records or the map is revalidated
+  instead of downloaded again.
+
+In an environment without them, the SDK still works: Apple and Play Games sign-in fail, replies come in one piece, and
+kept copies are refreshed by age (18 hours).
+
+The CLI's current version, 0.29.0, is public on npm (`@plaiful/cli`).
 
 ## What's proven, and what isn't
 
 Proven:
 
+- **Mana Burn's whole client on the SDK**, in dev, in the Unity 6 editor on Windows: play-first anonymous sign-in and
+  account linking (through the Firebase Unity SDK provider), the live socket, wallet reads, analytics, records and the
+  OVID map kept on the device and revalidated, and OVID.
 - THESPIS, live, on a test game's dev (ShatterDelve).
 - The WebGL quickstart, in a browser, built with Unity 6.
-- The 53 EditMode tests, in Unity 6, in a local project (0.7.0). The THESPIS streaming test is timing-sensitive: it
-  sometimes misses the chunk and passes on a rerun.
+- A standalone Windows 64-bit build (Unity 6, Mono) of v0.7.0, installed from the Git URL, against a test game's dev:
+  it started, signed in an anonymous player (the same one again on the next launch), sent an analytics event that
+  arrived, and kept a records list on the device that the next launch served without a network call.
+- The 53 EditMode tests, in Unity 6, in a local project.
 - The dotnet tests and the conformance suite, on every push (GitHub Actions).
 
 Not proven yet:
 
-- The quickstart on Windows, macOS, iOS and Android builds.
-- The EditMode tests on 2021.3 and 2022.3 in CI: those jobs are skipped until the repo has a Unity licence (below).
-- The wallet, live: no game has published a MIDAS declaration with a wallet yet. The conformance suite checks it
-  against a recorded fixture.
-- Apple and Play Games sign-in, and the registration of a game's mobile apps, live.
-
-Parts of 0.6 wait for a platform release that isn't out yet: the Apple and Play Games routes, the mobile apps in the
-config, the contract version on answers, word-by-word THESPIS replies, the line cap and the wallet's `instance_id`
-check. `plaiful sign-in` waits for the next CLI. Until then Apple and Play Games sign-in fail (`not_found` while the
-route isn't there, `not_configured` while the game's settings aren't), THESPIS replies come in one piece, and the
-SDK has no server version to compare. Everything else works today.
-
-Parts of 0.7 wait for the platform release with PLAI-245's server side: the `ETag`s and `304`s on `/game/{agent}` and
-`/game/ovid/map`. Until then a kept copy is refreshed by age (18 hours) instead of revalidated, and served offline as
-described.
-
-Not done: an OpenUPM listing, and a tagged release.
+- A macOS build, and IL2CPP builds.
+- iOS and Android builds on a device.
+- Apple and Play Games sign-in, live.
+- The EditMode tests on 2021.3 and 2022.3. They run on Unity 6 before each release (below).
+- A wallet spend, live. The conformance suite checks it against a recorded fixture.
 
 For a coding agent in a Unity game repo, the `CLAUDE.md` to paste is in Plaiful's docs: `plaiful docs read
 unity-client` ("A CLAUDE.md for your Unity repo").
+
+## Support
+
+Report a problem through Plaiful: use the **Report** button at the top of any page in the Plaiful CMS, or ask Delphi,
+Plaiful's guide in the CMS. Say which SDK version you're on, your Unity version and the platform you built for.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the details.
+
+This repo doesn't take outside contributions, and its issues are off.
 
 ## Develop
 
@@ -482,14 +566,16 @@ SDK runs them with its own driver. They live here until the platform publishes a
 ### CI
 
 `.github/workflows/ci.yml` runs the dotnet tests and build on every push and pull request. Its EditMode jobs (Unity
-2021.3.45f2, 2022.3.62f2 and 6000.3.9f1, through GameCI) need a Unity licence in the repo's Actions secrets:
-`UNITY_EMAIL`, `UNITY_PASSWORD`, and `UNITY_LICENSE` (the contents of a Personal licence's `.ulf` file) or
-`UNITY_SERIAL` (a Pro serial). Without them those jobs are skipped, and the run says so. The repo has none yet, so
-only the dotnet job runs.
+2021.3.45f2, 2022.3.62f2 and 6000.3.9f1, through GameCI) are skipped: they need a Unity licence in the repo's Actions
+secrets (`UNITY_EMAIL`, `UNITY_PASSWORD`, and `UNITY_SERIAL` from a Pro seat, or `UNITY_LICENSE` from a `.ulf` file),
+and the repo has none. A free Personal licence activated in Unity Hub 3 doesn't produce a `.ulf` file, so in practice
+these jobs need a Pro seat. The Unity tests run locally instead (below).
 
 ### Unity tests
 
-Unity tests: add the package to a project by path (`"com.plaiful.sdk": "file:<path to this repo>"`), add
+Run the EditMode tests in Unity 6 before every release tag, and don't tag until all of them pass. CI doesn't run them.
+
+Add the package to a project by path (`"com.plaiful.sdk": "file:<path to this repo>"`), add
 `"testables": ["com.plaiful.sdk"]` to its `manifest.json`, and run the EditMode tests in the Test Runner.
 
 Keep to C# 9: no file-scoped namespaces, no records, no `init` accessors, no `Awaitable`.

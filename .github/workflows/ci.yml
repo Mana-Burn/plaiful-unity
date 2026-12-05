@@ -4,7 +4,8 @@
 #   (.NET Standard 2.1, C# 9, warnings as errors). Needs no secrets.
 # - editmode: the EditMode tests in Unity 2021.3, 2022.3 and 6, through GameCI. They need a Unity licence in the repo's
 #   secrets: UNITY_EMAIL and UNITY_PASSWORD, and UNITY_LICENSE (the contents of a Personal licence's .ulf file) or
-#   UNITY_SERIAL (a Pro serial). Without them the Unity jobs are skipped, not failed, and the run says so.
+#   UNITY_SERIAL (a Pro serial). Without them the Unity jobs are skipped, not failed, and the run says so. The repo has
+#   none: the EditMode tests run locally in Unity 6 before each release tag (README, "Unity tests").
 name: CI
 
 on:
@@ -56,7 +57,7 @@ jobs:
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Unity tests skipped::Add UNITY_EMAIL, UNITY_PASSWORD and UNITY_LICENSE (or UNITY_SERIAL) to the repo's Actions secrets to run the EditMode tests in Unity 2021.3, 2022.3 and 6."
+            echo "::notice title=Unity tests skipped::No Unity licence in the repo's secrets. The EditMode tests run locally in Unity 6 before each release tag (README, \"Unity tests\")."
           fi
 
   editmode:

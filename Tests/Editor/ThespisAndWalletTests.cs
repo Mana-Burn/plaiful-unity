@@ -59,8 +59,10 @@ namespace PlaifulSdk.Tests
             Assert.AreEqual("uid-1", (string)line["userId"]);
             Assert.AreEqual("hard-landing", (string)line["situationId"]);
 
+            // The frames arrive from a pool thread, one after another, as a socket's receive loop hands them over.
             transports[0].ReceiveFromPool(new JObject { ["type"] = "status", ["status"] = "thinking" });
-            transports[0].ReceiveFromPool(new JObject { ["type"] = "chunk", ["text"] = "Manageable." });
+            transports[0].ReceiveFromPool(new JObject { ["type"] = "chunk", ["text"] = "Manage" });
+            transports[0].ReceiveFromPool(new JObject { ["type"] = "chunk", ["text"] = "able." });
             transports[0].ReceiveFromPool(new JObject { ["type"] = "complete", ["fullResponse"] = "Manageable.", ["delta"] = new JObject { ["alert"] = "Scrubber restored" } });
             yield return TestSupport.Await(turn.Completion);
             var r = turn.Completion.Result;
@@ -68,7 +70,7 @@ namespace PlaifulSdk.Tests
             Assert.AreEqual("Manageable.", r.Value.Text);
             Assert.AreEqual("Scrubber restored", r.Value.Delta.Alert);
             Assert.IsTrue(chunksOnMain);
-            CollectionAssert.AreEqual(new[] { "Manageable." }, pieces);
+            CollectionAssert.AreEqual(new[] { "Manage", "able." }, pieces); // every piece, in order, before the reply completed
 
             var reset = thespis.ResetMemoryAsync("vale");
             yield return TestSupport.Await(reset);

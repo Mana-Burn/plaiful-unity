@@ -12,9 +12,16 @@ using UnityEngine.TestTools;
 
 namespace PlaifulSdk.Tests
 {
-    /// <summary>A transport that answers from pool threads, as a real socket does.</summary>
+    /// <summary>
+    /// A transport that answers from pool threads, as a real socket does: one frame at a time, in the order they were
+    /// received (a socket's receive loop hands each frame over before it reads the next). Each frame used to go on its
+    /// own Task.Run, so a reply's chunk could reach the session after its complete frame, which no real socket does.
+    /// </summary>
     internal sealed class ThreadedTransport : ILiveTransport
     {
+        private readonly object _gate = new object();
+        private Task _inbound = Task.CompletedTask;
+
         public event Action<string> MessageReceived;
 
         public event Action<string> Closed;
@@ -48,12 +55,23 @@ namespace PlaifulSdk.Tests
 
         public Task ReceiveFromPool(JObject frame)
         {
-            return Task.Run(() => MessageReceived?.Invoke(frame.ToString()));
+            var text = frame.ToString();
+            return FromPool(() => MessageReceived?.Invoke(text));
         }
 
         public Task CloseFromPool()
         {
-            return Task.Run(() => Closed?.Invoke("gone"));
+            return FromPool(() => Closed?.Invoke("gone"));
+        }
+
+        // On a pool thread, after everything received before it.
+        private Task FromPool(Action deliver)
+        {
+            lock (_gate)
+            {
+                _inbound = _inbound.ContinueWith(_ => deliver(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+                return _inbound;
+            }
         }
 
         public string[] Actions()
