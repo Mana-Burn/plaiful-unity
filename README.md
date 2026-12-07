@@ -517,13 +517,16 @@ Proven:
 - **Unity 2021.3.45f2, the oldest supported version** (2026-12-07): all 53 EditMode tests pass, and the same standalone
   Windows 64-bit (Mono) check passes, built and run twice against a test game's dev: start, anonymous sign-in, records
   from the server then from the device, analytics, the disk cache.
+- **IL2CPP on Windows** (2021.3.45f2, 2026-12-07): the same check built with IL2CPP, at Minimal and at High managed
+  stripping, passes both runs. Those five checks cover sign-in, records, analytics and the cache; the live socket,
+  OVID, THESPIS and the wallet haven't run in an IL2CPP build yet.
 - Play Games sign-in, live, on an Android device (Mana Burn's client, 2026-12-06).
 - The 53 EditMode tests, in Unity 6, in a local project.
 - The dotnet tests and the conformance suite, on every push (GitHub Actions).
 
 Not proven yet:
 
-- A macOS build, and IL2CPP builds.
+- A macOS build; the live socket, OVID, THESPIS and the wallet in an IL2CPP build.
 - iOS builds on a device, and Apple sign-in live.
 - Unity 2022.3. Its EditMode tests run only by hand (below).
 - A wallet spend, live. The conformance suite checks it against a recorded fixture.
