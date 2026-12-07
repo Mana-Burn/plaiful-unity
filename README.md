@@ -514,15 +514,18 @@ Proven:
 - A standalone Windows 64-bit build (Unity 6, Mono) of v0.7.0, installed from the Git URL, against a test game's dev:
   it started, signed in an anonymous player (the same one again on the next launch), sent an analytics event that
   arrived, and kept a records list on the device that the next launch served without a network call.
+- **Unity 2021.3.45f2, the oldest supported version** (2026-12-07): all 53 EditMode tests pass, and the same standalone
+  Windows 64-bit (Mono) check passes, built and run twice against a test game's dev: start, anonymous sign-in, records
+  from the server then from the device, analytics, the disk cache.
+- Play Games sign-in, live, on an Android device (Mana Burn's client, 2026-12-06).
 - The 53 EditMode tests, in Unity 6, in a local project.
 - The dotnet tests and the conformance suite, on every push (GitHub Actions).
 
 Not proven yet:
 
 - A macOS build, and IL2CPP builds.
-- iOS and Android builds on a device.
-- Apple and Play Games sign-in, live.
-- The EditMode tests on 2021.3 and 2022.3. They run on Unity 6 before each release (below).
+- iOS builds on a device, and Apple sign-in live.
+- Unity 2022.3. Its EditMode tests run only by hand (below).
 - A wallet spend, live. The conformance suite checks it against a recorded fixture.
 
 For a coding agent in a Unity game repo, the `CLAUDE.md` to paste is in Plaiful's docs: `plaiful docs read
@@ -573,7 +576,8 @@ these jobs need a Pro seat. The Unity tests run locally instead (below).
 
 ### Unity tests
 
-Run the EditMode tests in Unity 6 before every release tag, and don't tag until all of them pass. CI doesn't run them.
+Run the EditMode tests before every release tag, in Unity 6 and in 2021.3.45f2 (the oldest supported version), and
+don't tag until all of them pass. CI doesn't run them.
 
 Add the package to a project by path (`"com.plaiful.sdk": "file:<path to this repo>"`), add
 `"testables": ["com.plaiful.sdk"]` to its `manifest.json`, and run the EditMode tests in the Test Runner.
