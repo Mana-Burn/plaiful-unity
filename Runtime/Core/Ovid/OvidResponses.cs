@@ -326,6 +326,10 @@ namespace PlaifulSdk
         /// <summary>The category, or null.</summary>
         [JsonProperty("category")] public string Category { get; set; }
 
+        /// <summary>The snippet's physical form (letter, tablet…): one of the game's declared <c>settings.lore.itemTypes</c>,
+        /// else its <c>defaultItemType</c>; null when neither is set. Draw the find as this object.</summary>
+        [JsonProperty("itemType")] public string ItemType { get; set; }
+
         /// <summary>In the codex: when the player found it.</summary>
         [JsonProperty("discoveredAt")] public string DiscoveredAt { get; set; }
 

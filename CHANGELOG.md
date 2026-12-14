@@ -3,6 +3,17 @@
 All notable changes to this package are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.8.0-beta.1] - 2026-12-13
+
+A pre-release (staging): Mana Burn pins it for lore item types. Still client contract 0.1.
+
+### Added
+
+- **A lore snippet's physical form** (PLAI-446): `LoreEntry.ItemType` (`itemType`), the object the player finds
+  (letter, tablet…), from the game's declared `settings.lore.itemTypes`, else its `defaultItemType`; null when neither
+  is set. Every lore read carries it (eligible, codex, world codex, an NPC's lore). Older servers send none: it's null.
+- The package's version is 0.8.0-beta.1 (`package.json`, `ContractVersion.SdkVersion`).
+
 ## [0.7.0] - 2026-12-04
 
 PLAI-245 / PLAI-351: what Mana Burn needs to move onto the SDK, built as features every game gets. Still client contract
