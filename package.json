@@ -1,10 +1,10 @@
 {
   "name": "com.plaiful.sdk",
   "displayName": "Plaiful SDK",
-  "version": "0.8.0-beta.1",
+  "version": "0.9.0-beta.1",
   "unity": "2021.3",
   "unityRelease": "45f2",
-  "description": "Connects a Unity game to its Plaiful product: the client configuration per environment, play-first player sign-in (anonymous, then Google or Apple linked to the same account), the player profile and creations, analytics, records from the product's own gateway (kept on the device and revalidated) and art from its CDN, OVID's quests, encounters and lore, the live socket that pushes interstitial encounters, THESPIS characters players talk to, and the game's wallet (balances, quest claims, spends, or the game's own reports). Includes Window > Plaiful to sign in, pick the game, validate the setup and keep each build to its own environment.",
+  "description": "Connects a Unity game to its Plaiful product: the client configuration per environment, play-first player sign-in (anonymous, then Google or Apple linked to the same account), the player profile and creations, analytics, records from the product's own gateway (kept on the device and revalidated) and art from its CDN, OVID's quests, encounters and lore, the live socket that pushes interstitial encounters, THESPIS characters players talk to, the game's wallet (balances, quest claims, spends, or the game's own reports), and its onboarding (the studio's steps and the player's cohort merged onto the build's own, the standard funnel events, progress in the profile). Includes Window > Plaiful to sign in, pick the game, validate the setup and keep each build to its own environment.",
   "keywords": [
     "plaiful",
     "live-ops",
@@ -15,6 +15,8 @@
     "websocket",
     "npc",
     "economy",
+    "onboarding",
+    "ftue",
     "sdk"
   ],
   "author": {
@@ -36,6 +38,11 @@
       "displayName": "Quickstart",
       "description": "Part 1: lists one agent's records and shows an image. Part 2: an anonymous player, a profile saved and reloaded, an analytics event, and linking a Google account. Part 3: the live socket, one OVID quest played node by node, and a pushed interstitial shown, acknowledged and closed. Part 4: one THESPIS character talked to (the reply streamed in, its mood and world changes shown, its memory reset), the player's balance read and a quest claimed through the wallet.",
       "path": "Samples~/Quickstart"
+    },
+    {
+      "displayName": "Onboarding built-in steps",
+      "description": "Exports the onboarding steps your build ships as the file plaiful onboarding builtin publish reads (Tools > Plaiful > Export built-in onboarding steps), and at launch loads the studio's steps, merges them onto yours and tracks a step.",
+      "path": "Samples~/OnboardingBuiltIn"
     }
   ]
 }

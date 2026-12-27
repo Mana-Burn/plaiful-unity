@@ -3,6 +3,61 @@
 All notable changes to this package are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.9.0-beta.1] - 2026-12-27
+
+A pre-release: onboarding (the FTUE manager for every game, PLAI-480). Still client contract 0.1. The server side
+(`GET /game/onboarding` on each game's gateway, the CMS's Onboarding page, `plaiful onboarding`) is being built in
+PlaifulCMS and isn't deployed yet; until a game's gateway has the route it answers `404`, which the SDK reads as
+"built-in steps only", so a game can ship this now.
+
+### Added
+
+- **`Plaiful.Onboarding`** (`Plaiful.Onboarding` assembly; the logic in `Plaiful.Core`, so `dotnet test` covers it).
+  The SDK fetches, keeps, merges and tracks; deciding when a step fires and showing it stays the game's.
+  - **`LoadAsync(build = Application.version, ct)`** → `PlaifulResult<OnboardingConfig>` (`Version`, `Steps` (the
+    server's rows, unmerged, each with its `Origin`), `Cohort`, `Source`: `Network`, `Cache` or `BuiltInOnly`;
+    `IsCurrent`, `ETag`, `Error`). One read at launch, `GET {apiBaseUrl}/game/onboarding?build=` with the player's
+    token, before the first step: the player's cohort comes with it. The reply is kept on the device per player and
+    build (as its text, so nothing in it changes) and revalidated with `If-None-Match` (`"v{version}-{cohort_id}"`); a
+    `304` serves it. Offline, refused or unreadable: the kept copy, else built-in only. A `404` (the game has no
+    onboarding yet) is built-in only in the `control` cohort and drops the kept copy. Only a cancellation fails.
+    `TryGetCached(build, out config)` reads the kept copy with no network. `OnboardingClientOptions` (`TimeoutSeconds`
+    10, `Retry` once, `Cache`; a copy without an ETag is never used without asking).
+  - **`Merge(builtIn, config = Current, options)`** → `OnboardingManifest` (`Steps` depth first, `Roots`, `Detached`,
+    `Get`, `ChildrenOf`, `OriginOf`: built-in, changed or added, `IsActive`, `Warnings`). Built-in steps, then the
+    server's rows, then the cohort's `step_overrides` and `disabled_steps`, so nothing applies twice. A row changes only
+    the fields it has; empty text and empty lists never clear, only `clear` does (`"children"`, `"actions"`,
+    `"trigger.conditions"`, a field name, `"trigger.<field>"`), before the row's own fields. An `override` row whose
+    built-in step this build lacks is skipped. A row's `parent_step_id` (or `clear: ["parent_step_id"]`) moves a step;
+    a row's `children` orders and adopts, and never drops a built-in child it doesn't list (a new build's new step
+    isn't lost to an older row). Kinds the build doesn't know (`OnboardingMergeOptions`, or
+    `OnboardingMergeOptions.FromVocabulary(declaration.onboarding.json)`) are kept and logged. The built-in steps are
+    copied, never changed. `OnboardingMerger.ApplyPartial` for one step.
+  - **The step model**: `OnboardingStep` (`StepId`, `DisplayName`, `Intent`, `ParentStepId`, `SortOrder`,
+    `SerialChildren`, `IndependentRoot`, `IsRequired`, `Enabled`, `Trigger`, `Actions`, `Children`, `AnalyticsEvent`,
+    `AnalyticsStepNumber`, `Origin`, `Clear`, and every other field in `Extra`), `OnboardingTrigger`,
+    `OnboardingCondition`, `OnboardingAction` (`Type` and the type's own `Fields`: `GetString`, `GetNumber`,
+    `GetBool`, `Set`), `OnboardingCohort`.
+  - **The standard events**: `TrackTriggered(step)`, `TrackCompleted(step, durationMs)`, `TrackSkipped(step, reason)`
+    (or by step id, intent and number) and `TrackOnboardingCompleted(sessionCount, durationMs)` send
+    `onboarding_step_triggered`, `onboarding_step_completed`, `onboarding_step_skipped` and `onboarding_completed` with
+    `step_id`, `intent`, `step_number`, `cohort_id` and `config_version`, and the user properties
+    `onboarding_cohort_id` and `onboarding_cohort_name`, through `Plaiful.Analytics`.
+  - **Progress in the profile**: `Progress.Load(profile, local = null)` reads `client_state.ftue` (`steps`,
+    `event_counts`, `complete`, `session_count`, `reset_at`; the game's own fields kept) and joins a device copy; a
+    support reset wins (a copy older than the server's `reset_at` is dropped). `Progress.SaveAsync(profile, progress)`
+    touches only `ftue` (the rest of `client_state` is carried over), sends `expected_version`, refuses before sending
+    past 64 KiB (`onboarding_progress_too_large`), and on a `409` reloads, merges and saves once more.
+    `OnboardingProgress.MarkTriggered`, `MarkCompleted`, `CountEvent`, `IsCompleted`; `Progress.WithProgress` for a
+    game that saves its own `client_state`.
+  - **Built-in steps for the CMS**: `OnboardingBuiltInManifest.Export(build, steps)`, `Validate()` and `ToFileText()`
+    write `{ "schema": "plaiful-onboarding-builtin/1", "build", "steps" }`, the file
+    `plaiful onboarding builtin publish` reads (`resources/onboarding/<product>/builtin.json`).
+- **The Onboarding built-in steps sample**: exports a build's steps (Tools > Plaiful > Export built-in onboarding
+  steps) and, at launch, loads, merges, tracks a step and saves progress.
+- `PlaifulStartOptions.Onboarding`.
+- The package's version is 0.9.0-beta.1 (`package.json`, `ContractVersion.SdkVersion`).
+
 ## [0.8.0-beta.1] - 2026-12-13
 
 A pre-release (staging): Mana Burn pins it for lore item types. Still client contract 0.1.

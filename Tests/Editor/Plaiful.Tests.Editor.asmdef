@@ -13,6 +13,7 @@
         "Plaiful.Ovid",
         "Plaiful.Thespis",
         "Plaiful.Wallet",
+        "Plaiful.Onboarding",
         "Plaiful.Editor",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

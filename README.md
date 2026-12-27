@@ -3,7 +3,8 @@
 Connects a Unity game to its Plaiful product: the product's settings for every environment, the player's sign-in
 (play first as an anonymous player, link Google or Apple later), their profile and creations, analytics, the
 product's records from its own gateway, their art from its CDN, OVID's quests, encounters and lore, the live
-socket that pushes interstitial encounters, THESPIS characters players talk to, and the game's wallet. **Window ›
+socket that pushes interstitial encounters, THESPIS characters players talk to, the game's wallet, and its
+onboarding. **Window ›
 Plaiful** signs you in, writes the settings and checks the setup.
 
 Unity 2021.3 (from 2021.3.45f2), 2022.3 LTS and Unity 6. Apache-2.0.
@@ -457,6 +458,47 @@ declaration picks an option, every route answers `409` (`WalletErrors.IsWrongWal
   its own pace (up to `max_per_cycle` per cooldown window), counted when the claim arrives; a kept claim keeps its
   `instance_id`, so it's paid once even if it's sent in a later window.
 
+### Onboarding: the studio's steps on top of your build's
+
+`Plaiful.Onboarding` lets your studio change the game's onboarding (its FTUE) from the CMS without a new build. Your
+build still decides what kinds of step exist and runs them; the SDK fetches the studio's changes and the player's
+cohort, keeps the last good copy, merges them onto your steps, sends the standard funnel events and keeps progress in
+the player's profile. (Pre-release, 0.9.0-beta.1; until your game's gateway has the route, it answers `404` and you
+run your built-in steps.)
+
+```csharp
+var config = await Plaiful.Onboarding.LoadAsync();                // at launch, before the first step; ?build= Application.version
+var manifest = Plaiful.Onboarding.Merge(MyBuiltInSteps(), config.Value);  // built-in < server rows < cohort
+var progress = Plaiful.Onboarding.Progress.Load(profile);         // client_state.ftue
+// your runtime walks manifest.Roots / ChildrenOf(id), skipping !manifest.IsActive(id) and completed steps
+Plaiful.Onboarding.TrackTriggered(step);
+Plaiful.Onboarding.TrackCompleted(step, durationMs);
+progress.MarkCompleted(step.StepId, DateTime.UtcNow);
+var saved = await Plaiful.Onboarding.Progress.SaveAsync(profile, progress);  // debounce it; carry on with saved.Value
+```
+
+- **Your steps:** build a list of `OnboardingStep` from your own step definitions (ids stable across builds; children
+  by id; action and condition kinds from your vocabulary). Fields the model doesn't name go in `Extra` and an action's
+  own fields in `Fields`.
+- **The read:** `GET /game/onboarding?build=` with the player's token returns the config version, the server's rows
+  and the player's cohort. It's kept per player and build and revalidated (`304`). `config.Value.Source` says what you
+  got: `Network`, `Cache` (the kept copy; `IsCurrent` when a `304` confirmed it) or `BuiltInOnly` (no server
+  onboarding, or offline with nothing kept). It never fails for the network.
+- **The merge:** a row changes only the fields it has; an empty list never clears (only `clear` does); a row that
+  overrides a step your build doesn't have is skipped; the cohort applies last and can switch steps off. Pass
+  `OnboardingMergeOptions.FromVocabulary(...)` to have kinds your build doesn't know named in `manifest.Warnings`
+  (they're kept: you decide). Your built-in list is never changed.
+- **Events:** `onboarding_step_triggered`, `_completed` (`duration_ms`), `_skipped` (`reason`) and
+  `onboarding_completed`, each with the step, its intent and number, the cohort and the config version. Send what
+  your game has.
+- **Progress:** only `client_state.ftue` is touched; the rest of `client_state` is carried over. A save that lost to
+  another is merged and saved again; a support reset (from the admin app) wins over the device's copy. Past 64 KiB a
+  save is refused before it's sent. Saving your own `client_state` through a `ProfileSaver` too? Build it with
+  `Plaiful.Onboarding.Progress.WithProgress(state, progress)`.
+- **Built-in steps in the CMS:** export them with `OnboardingBuiltInManifest.Export(Application.version, steps)` to
+  `resources/onboarding/<product>/builtin.json` and run `plaiful onboarding builtin publish`. The **Onboarding
+  built-in steps** sample has a menu item that does it, and a launch script.
+
 ### Analytics
 
 `Plaiful.Analytics.Track("quest_started", props)` returns at once (false when the event was dropped). Pass a
@@ -478,6 +520,7 @@ seconds or at 20 events, on focus loss and on quit, and kept through outages; `4
 | **In 0.5** | `plaiful init` writing the config for a Unity repo and the editor importing it, the prod guard for CI, the conformance suite, CI (dotnet, and EditMode on 2021.3, 2022.3 and 6), the WebGL quickstart proven in a browser, fixes for 2021.3 WebGL and iOS builds |
 | **In 0.6** | Apple and Play Games sign-in through Plaiful, the game's mobile apps in the config, the contract version read back, THESPIS streaming with turn ids and the server's line cap, a wallet claim that names its completion, two more socket refusals |
 | **In 0.7** | Records and the OVID map kept on the device (ETag and `304`, an 18-hour fallback, served offline, read synchronously at boot), `ContentQuery`, 1000-record pages, the three OVID resets, the quest pool, `SendAsync` for any OVID route, `OvidQuest.Raw`, the server's quest shapes tolerated, every rejected quest named with a code |
+| **In 0.9 (beta)** | `Plaiful.Onboarding`: the game's onboarding read at launch with the player's cohort (kept on the device, revalidated, built-in only when there's none), merged onto the build's own steps, the standard funnel events, progress in the profile's `client_state.ftue`, the built-in steps exported for the CMS, and its sample |
 | **U5** | Mana Burn on the SDK. Mana Burn's whole client runs on the SDK in dev (see [What's proven](#whats-proven-and-what-isnt)). Its prod waits for that move to finish |
 
 ## What's live on the platform
@@ -552,8 +595,8 @@ dotnet build "Tests~/Core.Build"    # the same, warnings as errors
 ```
 
 The live socket's protocol (`LiveSession`), its router and backoff, OVID's request building, checks and REST client,
-THESPIS's chat (`ThespisChat`: the turn queue, streaming, refusals, local generation) and the wallet's requests and
-outbox are in `Plaiful.Core`, so `dotnet test` covers them; one test runs the native transport against a local
+THESPIS's chat (`ThespisChat`: the turn queue, streaming, refusals, local generation), the wallet's requests and
+outbox, and onboarding's read, merge, events and progress are in `Plaiful.Core`, so `dotnet test` covers them; one test runs the native transport against a local
 WebSocket server.
 
 ### The conformance suite

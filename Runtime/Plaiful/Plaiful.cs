@@ -74,6 +74,9 @@ namespace PlaifulSdk
 
         /// <summary>The wallet's settings (<see cref="Plaiful.Wallet"/>): the outbox's store and size, auto-flush.</summary>
         public WalletClientOptions Wallet { get; set; }
+
+        /// <summary>Onboarding's settings (<see cref="Plaiful.Onboarding"/>): the launch read's timeout and retries, the kept copy.</summary>
+        public OnboardingClientOptions Onboarding { get; set; }
     }
 
     /// <summary>
@@ -88,6 +91,7 @@ namespace PlaifulSdk
     /// Plaiful.Analytics.Track("level_started", new Dictionary&lt;string, object&gt; { ["level"] = 3 });
     /// var reply = await Plaiful.Thespis.SayAsync("vale", "Status?");  // a THESPIS character, streamed over the live socket
     /// var paid = await Plaiful.Wallet.ClaimAsync(questId);            // the wallet pays a completed quest, once
+    /// var onboarding = await Plaiful.Onboarding.LoadAsync();          // the studio's onboarding steps and the player's cohort
     /// await Plaiful.Auth.LinkGoogleAsync();               // later, from a button: same uid, progress kept
     /// </code>
     /// Calls never throw for network, configuration or sign-in failures: check each result's <c>Ok</c>. Using a
@@ -105,6 +109,7 @@ namespace PlaifulSdk
         private static OvidClient _ovid;
         private static ThespisClient _thespis;
         private static WalletClient _wallet;
+        private static OnboardingClient _onboarding;
         private static ITokenProvider _tokens;
         private static bool _tokensAreSdk;
 
@@ -164,6 +169,10 @@ namespace PlaifulSdk
         /// <summary>The game's wallet (balances, quest claims, spends; or the game's reports), per its MIDAS declaration.</summary>
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
         public static WalletClient Wallet => Require(_wallet);
+
+        /// <summary>The game's onboarding (FTUE): the studio's steps and the player's cohort, merged onto the build's own steps; the standard events; progress in the profile.</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static OnboardingClient Onboarding => Require(_onboarding);
 
         /// <summary>The game's records, from the product's own gateway.</summary>
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
@@ -247,6 +256,14 @@ namespace PlaifulSdk
             var walletOptions = options.Wallet ?? new WalletClientOptions();
             if (walletOptions.OutboxStore == null) walletOptions.OutboxStore = WalletOutboxFile(environment, settings.productId);
             _wallet = new WalletClient(api, settings, () => _tokens?.Uid, walletOptions);
+            var onboardingOptions = options.Onboarding ?? new OnboardingClientOptions();
+            if (onboardingOptions.Cache == null) onboardingOptions.Cache = new ContentCacheOptions { MaxAgeWithoutETag = TimeSpan.Zero };
+            onboardingOptions.Cache = WithPlatformDefaults(onboardingOptions.Cache, webGL);
+            var analytics = _analytics;
+            _onboarding = new OnboardingClient(
+                new OnboardingRestClient(api, settings.apiBaseUrl, settings.productId, () => _tokens?.Uid, onboardingOptions, cache),
+                new OnboardingTracker((name, properties, user) => analytics.Track(name, properties, user)),
+                _player.Profiles);
             auth.UserChanged += user =>
             {
                 _analytics?.SetUser(user?.Uid);
@@ -327,6 +344,7 @@ namespace PlaifulSdk
             _thespis = null;
             _wallet?.Dispose();
             _wallet = null;
+            _onboarding = null;
             _live?.Dispose();
             _live = null;
             _ovid = null;

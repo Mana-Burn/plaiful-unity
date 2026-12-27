@@ -1,0 +1,21 @@
+{
+    "name": "Plaiful.Samples.OnboardingBuiltIn.Editor",
+    "rootNamespace": "PlaifulSdk.Samples",
+    "references": [
+        "Plaiful.Core",
+        "Plaiful.Samples.OnboardingBuiltIn"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "Newtonsoft.Json.dll"
+    ],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -11,7 +11,8 @@
         "Plaiful.Live",
         "Plaiful.Ovid",
         "Plaiful.Thespis",
-        "Plaiful.Wallet"
+        "Plaiful.Wallet",
+        "Plaiful.Onboarding"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
