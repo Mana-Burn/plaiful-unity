@@ -299,10 +299,20 @@ namespace PlaifulSdk
             lock (_gate) return _tracks.TryGetValue(id, out var t) ? t : null;
         }
 
-        /// <summary>A per-key track (<c>rune</c>, <c>fire</c>: <c>rune#fire</c>), or null.</summary>
+        /// <summary>
+        /// One key of a per-key track (<c>skill</c>, <c>fire</c>), or null. The server answers a per-key track as
+        /// <c>{per_key: true, keys: {fire: {xp, level, …}}}</c>; the key's entry is read from there (and, for older
+        /// answers, from a flat <c>rune#fire</c> track).
+        /// </summary>
         public ProgressionTrack Track(string id, string key)
         {
             if (string.IsNullOrEmpty(key)) return Track(id);
+            var whole = Track(id);
+            if (whole != null && whole.Raw != null && whole.Raw["keys"] is JObject keys)
+            {
+                var one = ProgressionTrack.Read(id + "#" + key, keys[key]);
+                if (one != null) return one;
+            }
             return Track(id + "#" + key) ?? Track(id + "." + key);
         }
 

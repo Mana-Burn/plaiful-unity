@@ -3,6 +3,12 @@
 All notable changes to this package are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.11.0-beta.2] - 2026-12-28
+
+### Fixed
+- `Progression.Track(id, key)` returned null for a per-key track. The server answers it as
+  `{per_key: true, keys: {<key>: {xp, level, …}}}`; the key's entry is now read from `keys` (found by Mana Burn on
+  `innate_skill`).
 ## [0.11.0-beta.1] - 2026-12-27
 
 A pre-release: player state, declared actions, server-issued attempts and progression for every game (PLAI-484,

@@ -957,6 +957,26 @@ namespace PlaifulSdk.Tests
         }
 
         [Fact]
+        public async Task A_per_key_track_reads_its_key_from_the_servers_keys_map()
+        {
+            var (h, _, runner) = Make();
+            using (h)
+            {
+                h.Game.Override = req => req.Url.EndsWith("/game/progression")
+                    ? FakeGame.Json(200, "{\"tracks\":{\"innate_skill\":{\"per_key\":true,\"keys\":{\"innate_battle_instinct\":{\"xp\":60,\"level\":4,\"cap\":50,\"next_level_xp\":100}}}}}")
+                    : null;
+                var r = await runner.LoadAsync();
+                Assert.True(r.Ok, r.ToString());
+                var one = runner.Store.Track("innate_skill", "innate_battle_instinct");
+                Assert.NotNull(one);
+                Assert.Equal(60, one.Xp);
+                Assert.Equal(4, one.Level);
+                Assert.Equal(50, one.Cap);
+                Assert.Null(runner.Store.Track("innate_skill", "innate_foraging"));
+            }
+        }
+
+        [Fact]
         public async Task Load_reads_tracks_and_curves()
         {
             var (h, _, runner) = Make();
