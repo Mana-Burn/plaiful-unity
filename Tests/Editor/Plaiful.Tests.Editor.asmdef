@@ -14,6 +14,8 @@
         "Plaiful.Thespis",
         "Plaiful.Wallet",
         "Plaiful.Onboarding",
+        "Plaiful.Activity",
+        "Plaiful.Session",
         "Plaiful.Editor",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

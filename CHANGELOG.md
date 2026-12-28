@@ -3,6 +3,56 @@
 All notable changes to this package are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.10.0-beta.1] - 2026-12-27
+
+A pre-release: activity reports (PLAI-482) and one device at a time (PLAI-483), for every game. Still client contract
+0.1. The server side (`/game/activity` and `/game/session/*` on each game's gateway, provisioning v24) is built in
+PlaifulCMS and not rolled out yet; until a game's gateway has the routes, reports wait on the device
+(`activity_not_provisioned` pauses sending for 10 minutes) and a claim fails (`404`).
+
+### Added
+
+- **`Plaiful.Activity`** (`Plaiful.Activity` assembly; the logic in `Plaiful.Core`). What the player did, for the
+  Chronicle and OVID's archetype classifier.
+  - **`ReportAsync(type, details = null, occurredAt = null, ct)`** and **`ReportManyAsync(reports, ct)`** →
+    `PlaifulResult<ActivityReceipt>` (`Sent`, `Activities`: each report's row id, stored type and category, `UnknownTypes`,
+    `Queued`, `DeferredBy`). Each report is checked with the server's rules first (type: letters, digits, spaces, `-`
+    or `_`, starting with a letter, 64 at most, sent upper case with `_`; details a JSON object of 4 KiB and 8 levels at
+    most); a refused one fails with `invalid_activity` and `ActivityErrors.Problems` (index, field, message) and nothing
+    is kept (a batch is all or nothing). Otherwise it's kept on disk, stamped with the time when none is given, and sent
+    now with any kept before it, 25 a request and under 64 KiB. Offline, a timeout, `429` or `5xx`: the result is `Ok`
+    with `Queued` and the reports go later (backoff 5 s doubling to 5 minutes). Never throws for the network.
+  - **`Queue(type, details, occurredAt)`**: fire and forget; the report goes with the next batch (after `FlushDelay`,
+    5 s).
+  - **The outbox** (`ActivityOutbox`, a file per environment and product in `{persistentDataPath}/Plaiful/Activity`):
+    kept per player and only sent for that player; sent after sign-in, on focus loss and regain, after a failure's
+    backoff and with the next report; bounded (`MaxOutboxItems`, 1000), dropping the oldest with a warning
+    (`QueuedReportDropped`, `outbox_full`). A report the server refuses is dropped (logged) and the rest are sent; a
+    `413` halves the batch; `404 activity_not_provisioned` keeps everything and pauses 10 minutes.
+  - **`RecentAsync(since = null, limit = null, ct)`** → `ActivityPage` (`Activities` newest first: `ActivityId`,
+    `ActivityType`, `Category`, `OccurredAt`, `Details`, `Source`, `Product`; `More`), `GET /game/activity`.
+  - In development builds and the editor, a type the game's activity map doesn't name (stored as `OTHER`) is logged
+    once.
+- **`Plaiful.Session`** (`Plaiful.Session` assembly; the logic in `Plaiful.Core`'s `SessionKeeper`). One device at a
+  time.
+  - **`ClaimAsync(takeover = false, ct)`** → `PlaifulResult<SessionLease>` (`SessionId`, `HeartbeatInterval`,
+    `StaleAfter`, `ServerTime`, `TookOver`), with a random per-install device id made once and kept in `PlayerPrefs`
+    (never the hardware id; sent only to the claim). `SessionErrors.IsAlreadyActive` with `LastSeenSeconds` (offer
+    "Play here", which claims with takeover), `IsTakeoverRateLimited` with `RetryAfterSeconds` (never waited for).
+  - **The heartbeat** runs by itself at the server's interval and follows a new one from each answer. **`OnSuperseded`**:
+    another device took over (stop writing, leave the game). `session_not_found` claims the lease back without a
+    takeover; when that's refused, **`OnLost`** with the reason. No answer or a `5xx` keeps the lease and tries at the
+    next interval. A loop's late answer about a replaced lease is ignored. `OnClaimed` reports every claim.
+  - **`ReleaseAsync(ct)`**: also run on quit, on `Plaiful.Shutdown` and before `Plaiful.Auth.SignOutAsync`
+    (`ReleaseOnQuit`, default true). A new player drops the old player's lease on the device.
+  - **`StatusAsync(ct)`** → `SessionStatus` (`Active`, `LastSeenSeconds`, `DeviceIdPrefix`, `ClientVersion`,
+    `IsThisDevice`), `GET /game/session`.
+  - `State` (`None`, `Active`, `Superseded`, `Lost`), `IsActive`, `Lease`, `LastClaim`, `HeartbeatInterval`.
+- `PlaifulStartOptions.Activity` and `PlaifulStartOptions.Session` (`AutoClaim`, default false: claim at start and after
+  each sign-in).
+- `PlaifulAuth.BeforeSignOut`, awaited by `SignOutAsync` while the token still works.
+- The package's version is 0.10.0-beta.1 (`package.json`, `ContractVersion.SdkVersion`).
+
 ## [0.9.0-beta.1] - 2026-12-27
 
 A pre-release: onboarding (the FTUE manager for every game, PLAI-480). Still client contract 0.1. The server side

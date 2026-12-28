@@ -77,6 +77,12 @@ namespace PlaifulSdk
 
         /// <summary>Onboarding's settings (<see cref="Plaiful.Onboarding"/>): the launch read's timeout and retries, the kept copy.</summary>
         public OnboardingClientOptions Onboarding { get; set; }
+
+        /// <summary>Activity reports' settings (<see cref="Plaiful.Activity"/>): the outbox's store and size, the batch delay, auto-flush.</summary>
+        public ActivityClientOptions Activity { get; set; }
+
+        /// <summary>The session lease's settings (<see cref="Plaiful.Session"/>): <c>AutoClaim</c> (default false), release on quit, the device id.</summary>
+        public SessionClientOptions Session { get; set; }
     }
 
     /// <summary>
@@ -92,6 +98,8 @@ namespace PlaifulSdk
     /// var reply = await Plaiful.Thespis.SayAsync("vale", "Status?");  // a THESPIS character, streamed over the live socket
     /// var paid = await Plaiful.Wallet.ClaimAsync(questId);            // the wallet pays a completed quest, once
     /// var onboarding = await Plaiful.Onboarding.LoadAsync();          // the studio's onboarding steps and the player's cohort
+    /// await Plaiful.Activity.ReportAsync("PUZZLE_SOLVED");          // what the player did, batched and kept offline
+    /// var lease = await Plaiful.Session.ClaimAsync();                // one device at a time; heartbeats by itself
     /// await Plaiful.Auth.LinkGoogleAsync();               // later, from a button: same uid, progress kept
     /// </code>
     /// Calls never throw for network, configuration or sign-in failures: check each result's <c>Ok</c>. Using a
@@ -110,6 +118,8 @@ namespace PlaifulSdk
         private static ThespisClient _thespis;
         private static WalletClient _wallet;
         private static OnboardingClient _onboarding;
+        private static ActivityClient _activity;
+        private static SessionClient _session;
         private static ITokenProvider _tokens;
         private static bool _tokensAreSdk;
 
@@ -173,6 +183,14 @@ namespace PlaifulSdk
         /// <summary>The game's onboarding (FTUE): the studio's steps and the player's cohort, merged onto the build's own steps; the standard events; progress in the profile.</summary>
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
         public static OnboardingClient Onboarding => Require(_onboarding);
+
+        /// <summary>The player's activity reports (what they did), batched, kept offline, for the Chronicle and OVID's archetype classifier.</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static ActivityClient Activity => Require(_activity);
+
+        /// <summary>One device at a time: the player's session lease, its heartbeat, and word when another device takes over.</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static SessionClient Session => Require(_session);
 
         /// <summary>The game's records, from the product's own gateway.</summary>
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
@@ -264,11 +282,19 @@ namespace PlaifulSdk
                 new OnboardingRestClient(api, settings.apiBaseUrl, settings.productId, () => _tokens?.Uid, onboardingOptions, cache),
                 new OnboardingTracker((name, properties, user) => analytics.Track(name, properties, user)),
                 _player.Profiles);
+            var activityOptions = options.Activity ?? new ActivityClientOptions();
+            if (activityOptions.OutboxStore == null) activityOptions.OutboxStore = ActivityOutboxFile(environment, settings.productId);
+            _activity = new ActivityClient(api, settings, () => _tokens?.Uid, activityOptions);
+            _session = new SessionClient(api, settings, () => _tokens?.Uid, options.Session);
+            var session = _session;
+            auth.BeforeSignOut = () => session.ReleaseAsync();
             auth.UserChanged += user =>
             {
                 _analytics?.SetUser(user?.Uid);
                 _live?.OnUserChanged(user?.Uid);
                 _thespis?.OnUserChanged(user?.Uid);
+                _activity?.OnUserChanged(user?.Uid);
+                _session?.OnUserChanged(user?.Uid);
                 _wallet?.OnUserChanged(user?.Uid);
             };
             auth.SignedIn += user =>
@@ -276,6 +302,8 @@ namespace PlaifulSdk
                 _analytics?.SetUser(user?.Uid);
                 _live?.OnUserChanged(user?.Uid);
                 _wallet?.OnUserChanged(user?.Uid);
+                _activity?.OnUserChanged(user?.Uid);
+                _session?.OnSignedIn(user?.Uid);
             };
             Config = config;
             Environment = environment;
@@ -328,6 +356,12 @@ namespace PlaifulSdk
             }
 
             _wallet.FlushSoon(); // claims and reports kept from an offline session
+            _activity.FlushSoon(); // reports kept from an offline session
+            if (options.Session != null && options.Session.AutoClaim && _tokens?.Uid != null && !_session.IsActive)
+            {
+                var claim = await _session.ClaimAsync();
+                if (!claim.Ok) PlaifulLog.Warning("The session lease wasn't claimed at start: " + claim.Error);
+            }
 
             return PlaifulResult<EnvironmentConfig>.Success(settings.Clone(), 0);
         }
@@ -345,6 +379,10 @@ namespace PlaifulSdk
             _wallet?.Dispose();
             _wallet = null;
             _onboarding = null;
+            _activity?.Dispose();
+            _activity = null;
+            _session?.Dispose(); // gives the lease back, in the background
+            _session = null;
             _live?.Dispose();
             _live = null;
             _ovid = null;
@@ -379,6 +417,20 @@ namespace PlaifulSdk
             }
         }
 
+        private static IActivityOutboxStore ActivityOutboxFile(PlaifulEnvironment environment, string product)
+        {
+            var name = environment.ToId() + "-" + (string.IsNullOrEmpty(product) ? "none" : product) + ".json";
+            try
+            {
+                return new FileActivityOutboxStore(Path.Combine(Application.persistentDataPath, "Plaiful", "Activity", name));
+            }
+            catch (ArgumentException e)
+            {
+                PlaifulLog.Warning("The activity outbox is kept in memory only: " + e.Message);
+                return new MemoryActivityOutboxStore();
+            }
+        }
+
         private static ContentCacheOptions WithPlatformDefaults(ContentCacheOptions given, bool webGL)
         {
             var o = given ?? new ContentCacheOptions();
@@ -406,6 +458,7 @@ namespace PlaifulSdk
 
         private static void OnQuitting()
         {
+            _session?.ReleaseInBackground();
             _live?.Disconnect();
             _assets?.Cache?.Flush();
         }

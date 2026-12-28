@@ -499,6 +499,54 @@ var saved = await Plaiful.Onboarding.Progress.SaveAsync(profile, progress);  // 
   `resources/onboarding/<product>/builtin.json` and run `plaiful onboarding builtin publish`. The **Onboarding
   built-in steps** sample has a menu item that does it, and a launch script.
 
+### Activity: what the player did
+
+`Plaiful.Activity` reports what the player does, for the Chronicle and OVID's archetype classifier. Each report is a
+type (your game's own word), optional details and the time it happened. Your game's activity declaration maps each type
+to a category; a type it doesn't name is kept as `OTHER` and skipped by the classifier (logged once in development
+builds). (Pre-release, 0.10.0-beta.1; until your game's gateway has the route, reports wait on the device.)
+
+```csharp
+await Plaiful.Activity.ReportAsync("PUZZLE_SOLVED", new Dictionary<string, object> { ["puzzle_id"] = "p-12", ["seconds"] = 41 });
+Plaiful.Activity.Queue("ROOM_ENTERED");                     // fire and forget: goes with the next batch, a few seconds later
+var recent = await Plaiful.Activity.RecentAsync(limit: 20); // newest first, OVID's rows too; poll with since: newest OccurredAt
+```
+
+- **Checked first:** a type is letters, digits, spaces, `-` or `_`, starting with a letter (sent upper case, `_` for
+  spaces and hyphens); details are a `Dictionary<string, object>` or `JObject` of 4 KiB and 8 levels at most. A report
+  that breaks them fails (`ActivityErrors.IsInvalid`, `ActivityErrors.Problems` by index) and isn't kept;
+  `ReportManyAsync` is all or nothing.
+- **Kept on the device:** every report is written to disk with its time, then sent, 25 a request. Offline or the server
+  busy, the result is still `Ok` (`Queued`, `DeferredBy`) and the reports go later: after a backoff, on focus, after
+  sign-in, or with the next report. The outbox holds 1000 reports (`MaxOutboxItems`); past that the oldest is dropped,
+  with a warning and `QueuedReportDropped`.
+
+### Session: one device at a time
+
+`Plaiful.Session` keeps a player to one device. Claim after sign-in, before entering the game; the SDK heartbeats the
+lease at the server's interval. (Pre-release, 0.10.0-beta.1; until your game's gateway has the routes, a claim fails
+with `404`.)
+
+```csharp
+var claim = await Plaiful.Session.ClaimAsync();
+if (!claim.Ok && SessionErrors.IsAlreadyActive(claim.Error))
+    ShowPlayingElsewhere(SessionErrors.LastSeenSeconds(claim.Error));   // "Play here" → ClaimAsync(takeover: true)
+else if (!claim.Ok && SessionErrors.IsTakeoverRateLimited(claim.Error))
+    ShowTryLater(SessionErrors.RetryAfterSeconds(claim.Error));
+Plaiful.Session.OnSuperseded += error => LeaveGame("You're playing on another device.");
+Plaiful.Session.OnLost += error => BackToTitle();
+```
+
+- **`OnSuperseded`:** another device took over. Stop writing, save what's local, show a message and leave the game.
+- **`OnLost`:** the server had no lease and the SDK couldn't claim it back (another device has it, or takeovers are
+  rate limited). A heartbeat that gets no answer never ends the game: the lease is kept and tried at the next interval.
+- **Release:** on quit, on `Plaiful.Shutdown` and before `Plaiful.Auth.SignOutAsync`, so the next device doesn't wait.
+  Call `ReleaseAsync()` yourself before your own sign-out if your game signs players in itself.
+- **The device id** is random, made once per install and kept in `PlayerPrefs` (never a synced save, never the hardware
+  id); it's sent only to the claim. `StatusAsync()` says whether this install holds the lease.
+- `PlaifulStartOptions.Session = new SessionClientOptions { AutoClaim = true }` claims at start and after each
+  sign-in; `OnClaimed` and `LastClaim` carry the result.
+
 ### Analytics
 
 `Plaiful.Analytics.Track("quest_started", props)` returns at once (false when the event was dropped). Pass a
@@ -521,6 +569,7 @@ seconds or at 20 events, on focus loss and on quit, and kept through outages; `4
 | **In 0.6** | Apple and Play Games sign-in through Plaiful, the game's mobile apps in the config, the contract version read back, THESPIS streaming with turn ids and the server's line cap, a wallet claim that names its completion, two more socket refusals |
 | **In 0.7** | Records and the OVID map kept on the device (ETag and `304`, an 18-hour fallback, served offline, read synchronously at boot), `ContentQuery`, 1000-record pages, the three OVID resets, the quest pool, `SendAsync` for any OVID route, `OvidQuest.Raw`, the server's quest shapes tolerated, every rejected quest named with a code |
 | **In 0.9 (beta)** | `Plaiful.Onboarding`: the game's onboarding read at launch with the player's cohort (kept on the device, revalidated, built-in only when there's none), merged onto the build's own steps, the standard funnel events, progress in the profile's `client_state.ftue`, the built-in steps exported for the CMS, and its sample |
+| **In 0.10 (beta)** | `Plaiful.Activity` (reports of what the player did, checked, kept on the device and sent in batches; the player's recent activity) and `Plaiful.Session` (one device at a time: claim, takeover, the heartbeat at the server's interval, superseded and lost, release on quit and sign-out) |
 | **U5** | Mana Burn on the SDK. Mana Burn's whole client runs on the SDK in dev (see [What's proven](#whats-proven-and-what-isnt)). Its prod waits for that move to finish |
 
 ## What's live on the platform
@@ -596,7 +645,7 @@ dotnet build "Tests~/Core.Build"    # the same, warnings as errors
 
 The live socket's protocol (`LiveSession`), its router and backoff, OVID's request building, checks and REST client,
 THESPIS's chat (`ThespisChat`: the turn queue, streaming, refusals, local generation), the wallet's requests and
-outbox, and onboarding's read, merge, events and progress are in `Plaiful.Core`, so `dotnet test` covers them; one test runs the native transport against a local
+outbox, onboarding's read, merge, events and progress, activity's checks and outbox, and the session lease's keeper are in `Plaiful.Core`, so `dotnet test` covers them; one test runs the native transport against a local
 WebSocket server.
 
 ### The conformance suite

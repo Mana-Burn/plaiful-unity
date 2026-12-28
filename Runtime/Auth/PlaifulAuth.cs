@@ -85,6 +85,12 @@ namespace PlaifulSdk
         /// <summary>The provider in use, or null when the game signs players in itself.</summary>
         public IPlaifulAuth Provider { get; }
 
+        /// <summary>
+        /// Awaited by <see cref="SignOutAsync"/> while the player's token still works (<c>Plaiful</c> gives the session
+        /// lease back here). A failure is logged and the sign-out goes on.
+        /// </summary>
+        public Func<Task> BeforeSignOut { get; set; }
+
         /// <summary>The signed-in player, or null.</summary>
         public PlaifulUser User => Provider?.User;
 
@@ -231,6 +237,20 @@ namespace PlaifulSdk
         /// <summary>Signs the player out and forgets them on this device (an anonymous player can't be recovered).</summary>
         public async Task SignOutAsync()
         {
+            var before = BeforeSignOut;
+            if (before != null)
+            {
+                try
+                {
+                    var task = before();
+                    if (task != null) await task;
+                }
+                catch (Exception e)
+                {
+                    PlaifulLog.Warning("Before sign-out: " + e.Message);
+                }
+            }
+
             if (Provider != null) await Provider.SignOutAsync();
             await MainThreadDispatcher.SwitchToMainThread();
         }

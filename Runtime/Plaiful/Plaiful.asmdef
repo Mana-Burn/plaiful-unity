@@ -12,7 +12,9 @@
         "Plaiful.Ovid",
         "Plaiful.Thespis",
         "Plaiful.Wallet",
-        "Plaiful.Onboarding"
+        "Plaiful.Onboarding",
+        "Plaiful.Activity",
+        "Plaiful.Session"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
