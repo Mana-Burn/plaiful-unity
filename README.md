@@ -3,8 +3,8 @@
 Connects a Unity game to its Plaiful product: the product's settings for every environment, the player's sign-in
 (play first as an anonymous player, link Google or Apple later), their profile and creations, analytics, the
 product's records from its own gateway, their art from its CDN, OVID's quests, encounters and lore, the live
-socket that pushes interstitial encounters, THESPIS characters players talk to, the game's wallet, and its
-onboarding. **Window ›
+socket that pushes interstitial encounters, THESPIS characters players talk to, the game's wallet, its
+onboarding, and the player's state with the game's declared actions, attempts and progression. **Window ›
 Plaiful** signs you in, writes the settings and checks the setup.
 
 Unity 2021.3 (from 2021.3.45f2), 2022.3 LTS and Unity 6. Apache-2.0.
@@ -547,6 +547,96 @@ Plaiful.Session.OnLost += error => BackToTitle();
 - `PlaifulStartOptions.Session = new SessionClientOptions { AutoClaim = true }` claims at start and after each
   sign-in; `OnClaimed` and `LastClaim` carry the result.
 
+### Player state: declared sections, saved with versions
+
+`Plaiful.PlayerState` (also `Plaiful.Player.State`) is the player's state in the sections your game declares in
+`declaration.player-state.json` (`plaiful player-state check | publish`). A `client` section (map, journal, loadouts)
+is written by the game, checked against its schema; a `server` section (inventory, spellbook, anything of value)
+changes only through actions, attempts and commits. (Pre-release, 0.11.0-beta.1; until your game's gateway has the
+routes, a load fails with `404` and nothing is kept.)
+
+```csharp
+var load = await Plaiful.PlayerState.LoadAsync();              // at launch: the bundle, revalidated with its ETag
+if (load.Ok && load.Value.Source == PlayerStateSource.Cache) ShowOfflineBadge(); // the copy kept on the device
+var map = Plaiful.PlayerState.Get<MapSave>("map");             // your own class (Json.NET attributes); dates stay text
+var cards = Plaiful.PlayerState.Records<Card>("cards");        // a collection: id, version, value
+var saver = Plaiful.PlayerState.CreateSaver<MapSave>("map");   // client sections only
+saver.Set(map);                                                // shown now (Get returns it), saved after 600 ms
+saver.Conflict += c => saver.Resolve(Merge(c.Yours, c.Server)); // another write won: you merge, it never overwrites
+Plaiful.PlayerState.Changed += change => { if (change.Includes("inventory")) Redraw(); };
+```
+
+- **Kept on the device, per player:** the bundle is revalidated with `If-None-Match` (a `304` serves the kept copy),
+  every page past 4 MB is followed, and offline the kept copy is served (`Source` `Cache`, `IsCurrent` false, `Error`
+  says why). `TryLoadCached()` shows it before the network answers.
+- **Saves:** one `PUT` at a time with `expected_version`. Offline (or the game not caught up), the change stays shown,
+  is kept on disk across restarts and sent later. `409 stale_version` reads the server's copy: if it's already your
+  value (a lost answer) the save is done; otherwise the device takes the server's copy, `Conflict` carries both, and the
+  saver waits for `Resolve(merged)` or `ReloadAsync()`. `422 invalid` / `413 too_large` drop the value
+  (`PlayerStateErrors.Problems`). Server sections have no saver (`CreateSaver` throws).
+- **Moving a whole-save game:** a game that `PUT`s one big save today maps each part of it to a section and its save
+  class to `Get<T>` / `CreateSaver<T>`; pass converters it needs (`Vector2`, say) in `PlayerStateClientOptions.Json`.
+
+### Actions: priced and applied by the server, exactly once
+
+`Plaiful.Actions.RunAsync(actionId, inputs)` runs one of your declared actions (`craft.start`, `skill.fuse`,
+`shop.buy`). You send the action and its inputs, never a price; the server checks the player can, prices it from MIDAS
+and applies every change at once. The answer (sections, records, progression, balances) is already applied to
+`Plaiful.PlayerState` and `Plaiful.Wallet` when the call completes.
+
+```csharp
+var r = await Plaiful.Actions.RunAsync("craft.start", new Dictionary<string, object> { ["recipe"] = id });
+if (!r.Ok) switch (PlayerStateErrors.KindOf(r.Error))
+{
+    case PlayerStateErrorKind.Insufficient: ShowNotEnough(PlayerStateErrors.Shortfall(r.Error)); break; // kind, need, have
+    case PlayerStateErrorKind.PreconditionFailed: ShowCantYet(PlayerStateErrors.FailedChecks(r.Error)); break;
+    case PlayerStateErrorKind.RateLimited: ShowSlowDown(); break;
+    case PlayerStateErrorKind.Unavailable: ShowTryAgain(); break; // offline: running it again is safe
+}
+```
+
+- **Exactly once:** every run carries a request id, kept on disk until the server answers. With no answer, running
+  the same action with the same inputs again reuses it (for 24 hours), so the server replays its stored result
+  (`Replayed`) instead of charging twice. Pass your own `requestId` for one intent you rebuild later.
+- **Never offline:** an action needs the server's answer; nothing is applied before it arrives. The result also has
+  `Price`, `Changed` versions, `Offers` (redeem one as the next action's `offer` input) and `Minted` record ids.
+
+### Attempts: rewards from play on the device
+
+`Plaiful.Attempts` is how a minigame pays (harvesting, lockpicking, a chest): the server rolls the reward before the
+minigame and pays it once after.
+
+```csharp
+var a = await Plaiful.Attempts.StartAsync("harvest", node.Id);    // checks the target, cooldown and requirements; rolls the reward
+if (!a.Ok && PlayerStateErrors.IsOnCooldown(a.Error)) ShowResting(PlayerStateErrors.CooldownUntil(a.Error));
+var won = await PlayMinigame(a.Value);                             // a.Value.MinDuration at least; a.Value.Reward when revealed at start
+var paid = await Plaiful.Attempts.FinishWhenAllowedAsync(a.Value, won);
+if (paid.Ok && !paid.Value.Queued) ShowLoot(paid.Value.Rewards);   // Queued: offline, paid later (QueuedFinishSent)
+```
+
+- `FinishAfter` and `ExpiresAt` are on the device's clock (converted with the answer's `server_time`). A win sent
+  before `FinishAfter` is refused here (`too_fast`, nothing sent); `FinishWhenAllowedAsync` waits for it.
+- **Kept until paid:** the finish is written to disk before it's sent (and before the wait), and sent later after no
+  answer or a restart; the server pays an attempt once. `attempt_expired` and `unknown_attempt` drop it
+  (`QueuedFinishDropped`).
+
+### Progression: levels on the server's curve, paid once per claim
+
+`Plaiful.Progression` holds the player's tracks (`player`, and any your game declares) with XP and levels on the curve
+in MIDAS (tunable without a build), and commits what was played.
+
+```csharp
+Plaiful.Progression.LeveledUp += up => ShowLevelUp(up.TrackId, up.To);
+var r = await Plaiful.Progression.CommitAsync(new[] { new ProgressionEvent("quest", new Dictionary<string, object> { ["quest_id"] = id }) });
+Plaiful.Progression.QueueCommit(new ProgressionEvent("dungeon", new Dictionary<string, object> { ["run_id"] = run }));  // fire and forget
+var player = Plaiful.Progression.Track("player");                  // Xp, Level, Cap, NextLevelXp, Points["attribute_points"]
+var xpFor10 = Plaiful.Progression.Curve("player").XpForLevel(10);   // for display; the server computes levels
+```
+
+- Each event names its claim on the server, so a commit pays once; each event's result is in `Results`. A commit with
+  no answer is kept on disk with its request id and sent later (`Queued`; `QueuedCommitSent`).
+- `LeveledUp` comes from any answer that moves a level: a commit, an action, an attempt or a reload.
+
 ### Analytics
 
 `Plaiful.Analytics.Track("quest_started", props)` returns at once (false when the event was dropped). Pass a
@@ -570,6 +660,7 @@ seconds or at 20 events, on focus loss and on quit, and kept through outages; `4
 | **In 0.7** | Records and the OVID map kept on the device (ETag and `304`, an 18-hour fallback, served offline, read synchronously at boot), `ContentQuery`, 1000-record pages, the three OVID resets, the quest pool, `SendAsync` for any OVID route, `OvidQuest.Raw`, the server's quest shapes tolerated, every rejected quest named with a code |
 | **In 0.9 (beta)** | `Plaiful.Onboarding`: the game's onboarding read at launch with the player's cohort (kept on the device, revalidated, built-in only when there's none), merged onto the build's own steps, the standard funnel events, progress in the profile's `client_state.ftue`, the built-in steps exported for the CMS, and its sample |
 | **In 0.10 (beta)** | `Plaiful.Activity` (reports of what the player did, checked, kept on the device and sent in batches; the player's recent activity) and `Plaiful.Session` (one device at a time: claim, takeover, the heartbeat at the server's interval, superseded and lost, release on quit and sign-out) |
+| **In 0.11 (beta)** | `Plaiful.PlayerState` (the declared sections at launch, kept on the device and revalidated, client-section savers with versions and conflicts, kept offline), `Plaiful.Actions` (declared actions priced and applied by the server, exactly once, applied to the state and wallet), `Plaiful.Attempts` (server-issued attempts for rewards from play on the device, finishes kept until paid) and `Plaiful.Progression` (tracks, curves, commits paid once per claim, queued offline, level-ups), and their sample |
 | **U5** | Mana Burn on the SDK. Mana Burn's whole client runs on the SDK in dev (see [What's proven](#whats-proven-and-what-isnt)). Its prod waits for that move to finish |
 
 ## What's live on the platform

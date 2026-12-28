@@ -14,7 +14,9 @@
         "Plaiful.Wallet",
         "Plaiful.Onboarding",
         "Plaiful.Activity",
-        "Plaiful.Session"
+        "Plaiful.Session",
+        "Plaiful.Actions",
+        "Plaiful.Progression"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

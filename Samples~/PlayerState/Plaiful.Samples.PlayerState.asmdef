@@ -1,0 +1,24 @@
+{
+    "name": "Plaiful.Samples.PlayerState",
+    "rootNamespace": "PlaifulSdk.Samples",
+    "references": [
+        "Plaiful.Core",
+        "Plaiful.Unity",
+        "Plaiful",
+        "Plaiful.Player",
+        "Plaiful.Wallet",
+        "Plaiful.Actions",
+        "Plaiful.Progression"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "Newtonsoft.Json.dll"
+    ],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

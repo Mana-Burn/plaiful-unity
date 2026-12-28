@@ -3,6 +3,77 @@
 All notable changes to this package are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.11.0-beta.1] - 2026-12-27
+
+A pre-release: player state, declared actions, server-issued attempts and progression for every game (PLAI-484,
+PLAI-485, PLAI-486). Still client contract 0.1. The server side (`/game/player-state`, `/game/actions/*`,
+`/game/attempts/*` and `/game/progression*` on each game's gateway, provisioning v26, the `player_state` declaration
+part and MIDAS's `action-pricing` and `progression-curves`) is being built in PlaifulCMS and isn't deployed; this
+release is built against its contract with fake transports. Until a game's gateway has the routes, a load fails
+(`404`), client saves and kept finishes and commits wait on the device, and actions and attempt starts fail.
+
+### Added
+
+- **`Plaiful.PlayerState`**, also **`Plaiful.Player.State`** (`Plaiful.Player` assembly; the logic in `Plaiful.Core`'s
+  `PlayerStateStore`). The player's state in the sections the game declares.
+  - **`LoadAsync(ct)`** → `PlayerStateLoad` (`Source` `Network` or `Cache`, `IsCurrent`, `Error`, `ETag`,
+    `ServerTime`, `PartVersion`, `Sections`): `GET /game/player-state`, kept on the device per player and product on
+    the disk cache, revalidated with `If-None-Match` (a `304` serves the kept copy), every `next` page followed (a
+    collection split across pages joined), the kept copy served offline. `TryLoadCached()` reads it with no network.
+  - **`Get<T>(section)`**, `TryGet<T>`, **`Records<T>(section)`** (`PlayerStateRecord<T>`: `Id`, `Version`, `Value`),
+    **`VersionOf(section)`**, `ModeOf`, `Section(section)`, `Sections`, `ServerNow`. Sections read into the game's own
+    classes with Json.NET (text that looks like a date stays text; `PlayerStateClientOptions.Json` for converters).
+  - **`Changed`** (`PlayerStateChange`: `Sections`, `Reason` `Load`, `Refresh`, `Local`, `Save`, `Action`, `Attempt`,
+    `Progression`, `Conflict`, `Cleared`), on the main thread.
+  - **`CreateSaver<T>(section, debounce)`** → `SectionSaver<T>` for `client` sections (a `server` section throws):
+    `Set`, `Update`, `FlushAsync`, `Status` (`Saved`, `Pending`, `Saving`, `Offline`, `Throttled`, `Conflict`,
+    `Rejected`, `AuthError`). The value shows at once; one `PUT /game/player-state/{section}` at a time with
+    `expected_version`. Offline, the change is kept on disk (across restarts) and sent later with backoff, on focus and
+    with the next change. `409 stale_version` reads the server's copy: already this value means saved (a lost answer);
+    otherwise the server's copy replaces the device's, **`Conflict`** (`SectionConflict<T>`: `Yours`, `Server`,
+    `ServerVersion`) is raised, and saving waits for `Resolve(merged)` or `ReloadAsync()`. Never overwrites blindly.
+  - **`RefreshAsync(section)`**, **`PutRecordAsync` / `DeleteRecordAsync`** for client collections.
+- **`Plaiful.Actions`** (`Plaiful.Actions` assembly; `ActionRunner` in `Plaiful.Core`). **`RunAsync(actionId, inputs,
+  requestId = null, ct)`** → `ActionResult` (`RequestId`, `Replayed`, `Price`, `Changed`, `Balances`, `Offers`,
+  `Minted`, `Raw`): `POST /game/actions/{action_id}` `{inputs, request_id}`. The request id is kept on disk until the
+  server answers and reused by a run of the same action and inputs (24 hours), so a retry replays instead of charging
+  twice; `Pending`, `Forget`. Never runs offline; nothing applies before the answer. The answer's sections, records,
+  `changed` versions (a section changed without its value is read again), progression and balances are applied to
+  the player state and the wallet.
+- **`Plaiful.Attempts`** (`Plaiful.Actions` assembly; `AttemptRunner` and `AttemptOutbox` in `Plaiful.Core`).
+  **`StartAsync(kind, targetId, ct)`** → `Attempt` (`Id`, `FinishAfter` and `ExpiresAt` on the device's clock from the
+  answer's `server_time`, `MinDuration`, `Reward` when revealed at start, `Reused`); **`FinishAsync(attempt, success,
+  ct)`** (a win before `FinishAfter` is refused locally with `too_fast`) and **`FinishWhenAllowedAsync`** (waits on the
+  main thread's timer) → `AttemptResult` (`Paid`, `Rewards`, `Balances`, `CooldownUntil`, `Replayed`, `Queued`). The
+  finish is written to the **attempt outbox** (a file per environment and product in
+  `{persistentDataPath}/Plaiful/Attempts`) before it's sent; with no answer it's `Queued` and sent when due, after
+  sign-in, on focus and after backoff (`QueuedFinishSent`); `attempt_expired` and `unknown_attempt` drop it
+  (`QueuedFinishDropped`).
+- **`Plaiful.Progression`** (`Plaiful.Progression` assembly; `ProgressionStore`, `ProgressionRunner` and
+  `ProgressionOutbox` in `Plaiful.Core`). **`LoadAsync(ct)`** → `ProgressionSnapshot` (`GET /game/progression`; the
+  device's copy with its error offline); **`Track(id)`**, `Track(id, key)`, `Tracks` (`ProgressionTrack`: `Xp`,
+  `Level`, `Cap`, `NextLevelXp`, `Points`); **`Curve(id)`** (`ProgressionCurve`: `Table` or formula, `XpForLevel`,
+  `LevelForXp`, for display); **`CommitAsync(events, ct)`** → `ProgressionCommitResult` (`Results` per event,
+  `Balances`, `Queued`) and **`QueueCommit(events)`**, through the **progression outbox** (each commit keeps its
+  request id; claims make a late send safe); **`LeveledUp`** (`ProgressionLevelUp`: `TrackId`, `From`, `To`) from any
+  answer that moves a level.
+- **`PlayerStateErrors`**: `KindOf(error)` → `PlayerStateErrorKind` (`Insufficient`, `PreconditionFailed`, `OnCooldown`,
+  `TooFast`, `RateLimited`, `BackstopReached`, `StaleVersion`, `Invalid`, `TooLarge`, `NotDeclared`, `WalletRequired`,
+  `NotProvisioned`, `Unavailable`…), `Shortfall` (`kind`, `need`, `have`), `FailedChecks`, `CooldownUntil`,
+  `CurrentVersion`, `Problems`.
+- `IKeptJsonStore` (`MemoryKeptJsonStore`, `FileKeptJsonStore`) for the drafts, request ids and outboxes;
+  `PlayerStateJson`; `ServerClock`.
+- `PlaifulStartOptions.PlayerState`, `.Actions`, `.Attempts` and `.Progression`. The new modules clear on a player
+  change and send what's kept after sign-in and at start.
+- The **Player state, actions, attempts and progression** sample.
+- The package's version is 0.11.0-beta.1 (`package.json`, `ContractVersion.SdkVersion`).
+
+### Changed
+
+- `Plaiful.Wallet.BalancesChanged` is also raised with the balances an action, attempt finish or commit answers with.
+- `PlayerClient` has a constructor taking the `PlayerStateClient` (the old one makes its own, with nothing kept on the
+  device).
+
 ## [0.10.0-beta.1] - 2026-12-27
 
 A pre-release: activity reports (PLAI-482) and one device at a time (PLAI-483), for every game. Still client contract

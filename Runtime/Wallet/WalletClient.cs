@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -186,6 +187,18 @@ namespace PlaifulSdk
                 _ = Background();
                 return;
             }
+        }
+
+        /// <summary>
+        /// Balances the server sent with another answer (an action's price, an attempt's or a commit's grant): raises
+        /// <see cref="BalancesChanged"/> on the main thread. <c>Plaiful</c> wires it to the player state.
+        /// </summary>
+        internal void ApplyBalances(IReadOnlyDictionary<string, long> balances)
+        {
+            if (_disposed || balances == null || balances.Count == 0) return;
+            var copy = new WalletBalances(null, new Dictionary<string, long>(balances.ToDictionary(kv => kv.Key, kv => kv.Value), StringComparer.Ordinal));
+            if (MainThreadDispatcher.IsMainThread) Raise(BalancesChanged, copy);
+            else MainThreadDispatcher.Post(() => Raise(BalancesChanged, copy));
         }
 
         /// <summary>Stops listening to the app's focus. Kept items stay on disk.</summary>

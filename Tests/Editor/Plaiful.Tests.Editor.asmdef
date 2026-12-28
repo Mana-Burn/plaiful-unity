@@ -16,6 +16,8 @@
         "Plaiful.Onboarding",
         "Plaiful.Activity",
         "Plaiful.Session",
+        "Plaiful.Actions",
+        "Plaiful.Progression",
         "Plaiful.Editor",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"

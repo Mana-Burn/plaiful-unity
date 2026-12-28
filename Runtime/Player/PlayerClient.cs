@@ -21,15 +21,33 @@ namespace PlaifulSdk
         /// <param name="settings">The environment's settings (gateway, product, Firebase project).</param>
         /// <param name="uid">The signed-in uid, checked against each profile reply.</param>
         public PlayerClient(ApiClient api, EnvironmentConfig settings, Func<string> uid)
+            : this(api, settings, uid, null)
+        {
+        }
+
+        /// <summary>Creates the client with the player's state (<c>Plaiful</c> passes the one <c>Plaiful.PlayerState</c> is).</summary>
+        /// <param name="api">Sends requests with the player's token.</param>
+        /// <param name="settings">The environment's settings (gateway, product, Firebase project).</param>
+        /// <param name="uid">The signed-in uid, checked against each profile reply.</param>
+        /// <param name="state">The player's state; null makes one with nothing kept on the device.</param>
+        public PlayerClient(ApiClient api, EnvironmentConfig settings, Func<string> uid, PlayerStateClient state)
         {
             _api = api ?? throw new ArgumentNullException(nameof(api));
             settings = settings ?? new EnvironmentConfig();
             _apiBaseUrl = settings.apiBaseUrl;
             Profiles = new ProfileClient(api, settings.apiBaseUrl, uid, settings.productId, settings.firebase?.projectId);
+            State = state ?? new PlayerStateClient(new PlayerStateStore(new PlayerStateRestClient(api, settings.apiBaseUrl), uid, settings.productId, new PlayerStateOptions
+            {
+                Delay = MainThreadDispatcher.Delay,
+                Resume = async () => await MainThreadDispatcher.SwitchToMainThread(),
+            }));
         }
 
         /// <summary>The profile client underneath (its calls complete on whatever thread the network did).</summary>
         public ProfileClient Profiles { get; }
+
+        /// <summary>The player's state in the sections the game declares: the same client as <c>Plaiful.PlayerState</c>.</summary>
+        public PlayerStateClient State { get; }
 
         /// <summary>The player's profile. A first-time player fails with <see cref="PlaifulErrorCode.NotFound"/>.</summary>
         public Task<PlaifulResult<PlayerProfile>> LoadAsync(CancellationToken cancellationToken = default)

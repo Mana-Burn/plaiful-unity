@@ -1,10 +1,10 @@
 {
   "name": "com.plaiful.sdk",
   "displayName": "Plaiful SDK",
-  "version": "0.10.0-beta.1",
+  "version": "0.11.0-beta.1",
   "unity": "2021.3",
   "unityRelease": "45f2",
-  "description": "Connects a Unity game to its Plaiful product: the client configuration per environment, play-first player sign-in (anonymous, then Google or Apple linked to the same account), the player profile and creations, analytics, records from the product's own gateway (kept on the device and revalidated) and art from its CDN, OVID's quests, encounters and lore, the live socket that pushes interstitial encounters, THESPIS characters players talk to, the game's wallet (balances, quest claims, spends, or the game's own reports), its onboarding (the studio's steps and the player's cohort merged onto the build's own, the standard funnel events, progress in the profile), activity reports (checked, kept on the device, sent in batches) and one device at a time (a session lease with its heartbeat, takeover and release). Includes Window > Plaiful to sign in, pick the game, validate the setup and keep each build to its own environment.",
+  "description": "Connects a Unity game to its Plaiful product: the client configuration per environment, play-first player sign-in (anonymous, then Google or Apple linked to the same account), the player profile and creations, analytics, records from the product's own gateway (kept on the device and revalidated) and art from its CDN, OVID's quests, encounters and lore, the live socket that pushes interstitial encounters, THESPIS characters players talk to, the game's wallet (balances, quest claims, spends, or the game's own reports), its onboarding (the studio's steps and the player's cohort merged onto the build's own, the standard funnel events, progress in the profile), activity reports (checked, kept on the device, sent in batches) one device at a time (a session lease with its heartbeat, takeover and release), and the player's state in the sections the game declares (kept on the device, client sections saved with versions), its declared actions (priced and applied by the server, exactly once), server-issued attempts for rewards from play on the device, and progression (tracks, levels, commits paid once per claim, queued offline). Includes Window > Plaiful to sign in, pick the game, validate the setup and keep each build to its own environment.",
   "keywords": [
     "plaiful",
     "live-ops",
@@ -19,6 +19,9 @@
     "ftue",
     "activity",
     "session",
+    "player-state",
+    "actions",
+    "progression",
     "sdk"
   ],
   "author": {
@@ -45,6 +48,11 @@
       "displayName": "Onboarding built-in steps",
       "description": "Exports the onboarding steps your build ships as the file plaiful onboarding builtin publish reads (Tools > Plaiful > Export built-in onboarding steps), and at launch loads the studio's steps, merges them onto yours and tracks a step.",
       "path": "Samples~/OnboardingBuiltIn"
+    },
+    {
+      "displayName": "Player state, actions, attempts and progression",
+      "description": "Loads the player's state at launch, saves a client section with a saver (merging a conflict), runs a declared action, plays a server-issued attempt to its finish, and queues a progression commit. Game-neutral names to rename to your declaration's.",
+      "path": "Samples~/PlayerState"
     }
   ]
 }

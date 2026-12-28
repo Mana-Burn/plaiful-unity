@@ -83,6 +83,18 @@ namespace PlaifulSdk
 
         /// <summary>The session lease's settings (<see cref="Plaiful.Session"/>): <c>AutoClaim</c> (default false), release on quit, the device id.</summary>
         public SessionClientOptions Session { get; set; }
+
+        /// <summary>The player state's settings (<see cref="Plaiful.PlayerState"/>): Json.NET settings for your types, where unsaved changes are kept, the savers' debounce.</summary>
+        public PlayerStateClientOptions PlayerState { get; set; }
+
+        /// <summary>The actions' settings (<see cref="Plaiful.Actions"/>): where unanswered request ids are kept.</summary>
+        public ActionsClientOptions Actions { get; set; }
+
+        /// <summary>The attempts' settings (<see cref="Plaiful.Attempts"/>): the finish outbox's store and size, auto-flush.</summary>
+        public AttemptsClientOptions Attempts { get; set; }
+
+        /// <summary>Progression's settings (<see cref="Plaiful.Progression"/>): the commit outbox's store and size, auto-flush.</summary>
+        public ProgressionClientOptions Progression { get; set; }
     }
 
     /// <summary>
@@ -100,6 +112,10 @@ namespace PlaifulSdk
     /// var onboarding = await Plaiful.Onboarding.LoadAsync();          // the studio's onboarding steps and the player's cohort
     /// await Plaiful.Activity.ReportAsync("PUZZLE_SOLVED");          // what the player did, batched and kept offline
     /// var lease = await Plaiful.Session.ClaimAsync();                // one device at a time; heartbeats by itself
+    /// await Plaiful.PlayerState.LoadAsync();                         // the player's sections (kept on the device)
+    /// var done = await Plaiful.Actions.RunAsync("craft.start", inputs);  // a declared action: priced and applied by the server
+    /// var attempt = await Plaiful.Attempts.StartAsync("harvest", nodeId); // a reward from play on the device, rolled by the server
+    /// Plaiful.Progression.QueueCommit(new ProgressionEvent("quest", fields)); // XP and rewards, once per claim
     /// await Plaiful.Auth.LinkGoogleAsync();               // later, from a button: same uid, progress kept
     /// </code>
     /// Calls never throw for network, configuration or sign-in failures: check each result's <c>Ok</c>. Using a
@@ -120,6 +136,10 @@ namespace PlaifulSdk
         private static OnboardingClient _onboarding;
         private static ActivityClient _activity;
         private static SessionClient _session;
+        private static PlayerStateClient _playerState;
+        private static ActionsClient _actions;
+        private static AttemptsClient _attempts;
+        private static ProgressionClient _progression;
         private static ITokenProvider _tokens;
         private static bool _tokensAreSdk;
 
@@ -191,6 +211,22 @@ namespace PlaifulSdk
         /// <summary>One device at a time: the player's session lease, its heartbeat, and word when another device takes over.</summary>
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
         public static SessionClient Session => Require(_session);
+
+        /// <summary>The player's state in the sections the game declares (also <c>Plaiful.Player.State</c>): the bundle at launch, kept on the device, client-section savers.</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static PlayerStateClient PlayerState => Require(_playerState);
+
+        /// <summary>The game's declared actions: checked, priced and applied by the server, exactly once; results applied to the player state and wallet.</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static ActionsClient Actions => Require(_actions);
+
+        /// <summary>Rewards from play on the device: server-issued attempts, rolled at start and paid once at the finish; finishes kept offline.</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static AttemptsClient Attempts => Require(_attempts);
+
+        /// <summary>The player's tracks, XP and levels on the server's curve, and commits of play paid once per claim (queued offline).</summary>
+        /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
+        public static ProgressionClient Progression => Require(_progression);
 
         /// <summary>The game's records, from the product's own gateway.</summary>
         /// <exception cref="InvalidOperationException">The SDK hasn't been started.</exception>
@@ -266,7 +302,28 @@ namespace PlaifulSdk
             ovidOptions.MapCache = WithPlatformDefaults(ovidOptions.MapCache, webGL);
             _content = new ContentClient(new ContentReader(api, settings.apiBaseUrl, contentOptions, cache));
             _assets = new AssetsClient(http, settings.assetCdnUrl, cache);
-            _player = new PlayerClient(api, settings, () => _tokens?.Uid);
+            // The player's state, and the actions, attempts and commits whose answers change it (and the wallet).
+            var stateOptions = options.PlayerState ?? new PlayerStateClientOptions();
+            var stateStore = new PlayerStateStore(new PlayerStateRestClient(api, settings.apiBaseUrl), () => _tokens?.Uid, settings.productId, new PlayerStateOptions
+            {
+                TimeoutSeconds = stateOptions.TimeoutSeconds,
+                Cache = WithPlatformDefaults(stateOptions.Cache ?? new ContentCacheOptions { MaxAgeWithoutETag = TimeSpan.Zero }, webGL),
+                Json = stateOptions.Json,
+                Drafts = stateOptions.DraftStore ?? KeptFile(environment, settings.productId, "PlayerState", "-drafts"),
+                Delay = MainThreadDispatcher.Delay,
+                Resume = async () => await MainThreadDispatcher.SwitchToMainThread(),
+            }, cache);
+            _playerState = new PlayerStateClient(stateStore, stateOptions);
+            _player = new PlayerClient(api, settings, () => _tokens?.Uid, _playerState);
+            var actionsOptions = options.Actions ?? new ActionsClientOptions();
+            if (actionsOptions.RequestStore == null) actionsOptions.RequestStore = KeptFile(environment, settings.productId, "PlayerState", "-requests");
+            _actions = new ActionsClient(stateStore, () => _tokens?.Uid, actionsOptions);
+            var attemptsOptions = options.Attempts ?? new AttemptsClientOptions();
+            if (attemptsOptions.OutboxStore == null) attemptsOptions.OutboxStore = KeptFile(environment, settings.productId, "Attempts", string.Empty);
+            _attempts = new AttemptsClient(stateStore, () => _tokens?.Uid, attemptsOptions);
+            var progressionOptions = options.Progression ?? new ProgressionClientOptions();
+            if (progressionOptions.OutboxStore == null) progressionOptions.OutboxStore = KeptFile(environment, settings.productId, "Progression", string.Empty);
+            _progression = new ProgressionClient(stateStore, () => _tokens?.Uid, progressionOptions);
             _analytics = new AnalyticsClient(settings, environment, http, options.Analytics);
             _live = new LiveClient(settings, () => _tokens, options.Live);
             _ovid = new OvidClient(new OvidRestClient(api, settings.ovidApiUrl, settings.productId, () => _tokens?.Uid, ovidOptions, cache), _live);
@@ -274,6 +331,7 @@ namespace PlaifulSdk
             var walletOptions = options.Wallet ?? new WalletClientOptions();
             if (walletOptions.OutboxStore == null) walletOptions.OutboxStore = WalletOutboxFile(environment, settings.productId);
             _wallet = new WalletClient(api, settings, () => _tokens?.Uid, walletOptions);
+            stateStore.BalancesReceived += balances => _wallet?.ApplyBalances(balances);
             var onboardingOptions = options.Onboarding ?? new OnboardingClientOptions();
             if (onboardingOptions.Cache == null) onboardingOptions.Cache = new ContentCacheOptions { MaxAgeWithoutETag = TimeSpan.Zero };
             onboardingOptions.Cache = WithPlatformDefaults(onboardingOptions.Cache, webGL);
@@ -296,6 +354,9 @@ namespace PlaifulSdk
                 _activity?.OnUserChanged(user?.Uid);
                 _session?.OnUserChanged(user?.Uid);
                 _wallet?.OnUserChanged(user?.Uid);
+                _playerState?.OnUserChanged(user?.Uid);
+                _attempts?.OnUserChanged(user?.Uid);
+                _progression?.OnUserChanged(user?.Uid);
             };
             auth.SignedIn += user =>
             {
@@ -304,6 +365,9 @@ namespace PlaifulSdk
                 _wallet?.OnUserChanged(user?.Uid);
                 _activity?.OnUserChanged(user?.Uid);
                 _session?.OnSignedIn(user?.Uid);
+                _playerState?.OnUserChanged(user?.Uid);
+                _attempts?.OnUserChanged(user?.Uid);
+                _progression?.OnUserChanged(user?.Uid);
             };
             Config = config;
             Environment = environment;
@@ -357,6 +421,8 @@ namespace PlaifulSdk
 
             _wallet.FlushSoon(); // claims and reports kept from an offline session
             _activity.FlushSoon(); // reports kept from an offline session
+            _attempts.FlushSoon(); // finishes kept from an offline session
+            _progression.FlushSoon(); // commits kept from an offline session
             if (options.Session != null && options.Session.AutoClaim && _tokens?.Uid != null && !_session.IsActive)
             {
                 var claim = await _session.ClaimAsync();
@@ -383,6 +449,13 @@ namespace PlaifulSdk
             _activity = null;
             _session?.Dispose(); // gives the lease back, in the background
             _session = null;
+            _playerState?.Dispose();
+            _playerState = null;
+            _actions = null;
+            _attempts?.Dispose();
+            _attempts = null;
+            _progression?.Dispose();
+            _progression = null;
             _live?.Dispose();
             _live = null;
             _ovid = null;
@@ -428,6 +501,20 @@ namespace PlaifulSdk
             {
                 PlaifulLog.Warning("The activity outbox is kept in memory only: " + e.Message);
                 return new MemoryActivityOutboxStore();
+            }
+        }
+
+        private static IKeptJsonStore KeptFile(PlaifulEnvironment environment, string product, string folder, string suffix)
+        {
+            var name = environment.ToId() + "-" + (string.IsNullOrEmpty(product) ? "none" : product) + suffix + ".json";
+            try
+            {
+                return new FileKeptJsonStore(Path.Combine(Application.persistentDataPath, "Plaiful", folder, name));
+            }
+            catch (ArgumentException e)
+            {
+                PlaifulLog.Warning("Plaiful keeps " + folder + " in memory only: " + e.Message);
+                return new MemoryKeptJsonStore();
             }
         }
 
