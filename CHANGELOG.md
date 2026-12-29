@@ -3,6 +3,22 @@
 All notable changes to this package are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.11.0-beta.3] - 2026-12-29
+
+### Changed
+- The player-state helpers read a refusal's fields at the top of the error body, as the server now answers them
+  (`{error, message, kind, need, have}` for `402 insufficient`; `current_version`, `errors`, `failed`, `until`,
+  `finish_after`, `claim_id`), and still read the old `{error, message, extra: {…}}` shape. `PlaifulError.Details` is
+  unchanged: it was and is the whole error body, so with the flat answers `Details["kind"]` is the kind.
+
+### Added
+- `409 already_claimed {claim_id}`: `PlayerStateErrorKind.AlreadyClaimed`, `PlayerStateErrors.IsAlreadyClaimed` and
+  `PlayerStateErrors.ClaimId`. The claim was paid before by another request: treat it as done. An action's request id
+  is forgotten, and a kept attempt finish or progression commit that gets it is done (logged as info, not a warning).
+- `ActionResult.Rewards`: what the server picked and paid (`rewards: [{xp, currencies, items}]`, a dungeon pickup or an
+  onboarding reward), a list of `RewardSummary`; empty when it picked nothing.
+- `PlayerStateErrors.FinishAfter` (`409 too_fast`), `ProgressionEventResult.ClaimId` and `.AlreadyClaimed`.
+
 ## [0.11.0-beta.2] - 2026-12-28
 
 ### Fixed

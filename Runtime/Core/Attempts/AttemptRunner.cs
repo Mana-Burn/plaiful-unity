@@ -236,7 +236,8 @@ namespace PlaifulSdk
 
                 _items.Remove(item);
                 Save();
-                PlaifulLog.Warning("The server refused a kept attempt finish (" + item.Kind + " " + item.TargetId + ": " + error + "); it's dropped.");
+                if (PlayerStateErrors.IsAlreadyClaimed(error)) PlaifulLog.Info("A kept attempt finish was already paid (" + item.Kind + " " + item.TargetId + ": " + error + "); it's done.");
+                else PlaifulLog.Warning("The server refused a kept attempt finish (" + item.Kind + " " + item.TargetId + ": " + error + "); it's dropped.");
                 Raise(Dropped, item, error);
                 return (Outcome.Dropped, null, error);
             }

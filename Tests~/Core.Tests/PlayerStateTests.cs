@@ -749,6 +749,155 @@ namespace PlaifulSdk.Tests
                 Assert.Equal(before, h.Game.Requests.Count);
             }
         }
+
+        [Fact]
+        public async Task An_actions_rewards_are_read_from_the_answer()
+        {
+            using (var h = await Loaded())
+            {
+                var runner = new ActionRunner(h.Store, new MemoryKeptJsonStore(), () => h.Uid);
+                h.Game.Override = req => req.Url.Contains("/game/actions/")
+                    ? FakeGame.Json(200, new
+                    {
+                        request_id = (string)FakeGame.Body(req)["request_id"], replayed = false, changed = new { },
+                        balances = new { gold = 140 },
+                        rewards = new object[]
+                        {
+                            new { xp = 25, currencies = new { gold = 40 }, items = new object[] { new { id = "ember_shard", amount = 2 } } },
+                            new { xp = new { player = 10, mining = 5 }, currencies = new { }, items = new object[0] },
+                        },
+                    })
+                    : null;
+                var r = await runner.RunAsync("dungeon.pickup", new { chest = "c-7" });
+                Assert.True(r.Ok, r.ToString());
+                Assert.Equal(2, r.Value.Rewards.Count);
+                Assert.Equal(25, r.Value.Rewards[0].Xp["xp"]);
+                Assert.Equal(40, r.Value.Rewards[0].Currencies["gold"]);
+                Assert.Equal("ember_shard", (string)r.Value.Rewards[0].Items.Single()["id"]);
+                Assert.Equal(5, r.Value.Rewards[1].Xp["mining"]);
+                Assert.Empty(r.Value.Rewards[1].Currencies);
+
+                // No rewards in the answer: an empty list, never null.
+                h.Game.Override = req => req.Url.Contains("/game/actions/")
+                    ? FakeGame.Json(200, new { request_id = (string)FakeGame.Body(req)["request_id"], replayed = false, changed = new { } })
+                    : null;
+                var none = await runner.RunAsync("dungeon.pickup", new { chest = "c-8" });
+                Assert.True(none.Ok, none.ToString());
+                Assert.Empty(none.Value.Rewards);
+            }
+        }
+
+        [Fact]
+        public async Task Already_claimed_is_typed_with_its_claim_id_and_the_request_id_is_forgotten()
+        {
+            using (var h = await Loaded())
+            {
+                var runner = new ActionRunner(h.Store, new MemoryKeptJsonStore(), () => h.Uid);
+                h.Game.Override = req => req.Url.Contains("/game/actions/")
+                    ? FakeGame.Json(409, new { error = "already_claimed", message = "Paid before.", claim_id = "onboarding.reward:step-3" })
+                    : null;
+                var r = await runner.RunAsync("onboarding.reward", new { step = 3 });
+                Assert.False(r.Ok);
+                Assert.Equal(PlayerStateErrorKind.AlreadyClaimed, PlayerStateErrors.KindOf(r.Error));
+                Assert.True(PlayerStateErrors.IsAlreadyClaimed(r.Error));
+                Assert.Equal("onboarding.reward:step-3", PlayerStateErrors.ClaimId(r.Error));
+                Assert.Empty(runner.Pending); // done: nothing to retry
+            }
+        }
+    }
+
+    public class PlayerStateErrorFieldTests
+    {
+        private static PlaifulError Answer(int status, string json)
+        {
+            return ApiClient.ErrorFrom(new HttpResponse(status, Encoding.UTF8.GetBytes(json.Replace('\'', '"'))));
+        }
+
+        [Fact]
+        public void Insufficient_reads_kind_need_and_have_from_the_top_of_the_body()
+        {
+            var e = Answer(402, "{'error':'insufficient','message':'Not enough gold.','kind':'gold','need':500,'have':120}");
+            Assert.Equal("insufficient", e.ServerCode);
+            Assert.Equal("gold", (string)e.Details["kind"]); // Details is the whole body: the flat fields are on it
+            var s = PlayerStateErrors.Shortfall(e);
+            Assert.Equal("gold", s.Kind);
+            Assert.Equal(500, s.Need);
+            Assert.Equal(120, s.Have);
+        }
+
+        [Fact]
+        public void Stale_version_reads_current_version()
+        {
+            var e = Answer(409, "{'error':'stale_version','message':'Another write came first.','current_version':7}");
+            Assert.Equal(PlayerStateErrorKind.StaleVersion, PlayerStateErrors.KindOf(e));
+            Assert.Equal(7, PlayerStateErrors.CurrentVersion(e));
+        }
+
+        [Fact]
+        public void Invalid_and_invalid_input_read_errors()
+        {
+            var invalid = Answer(422, "{'error':'invalid','message':'Schema.','errors':[{'path':'value.hp','message':'must be a number'}]}");
+            Assert.Equal(PlayerStateErrorKind.Invalid, PlayerStateErrors.KindOf(invalid));
+            Assert.Equal("value.hp", PlayerStateErrors.Problems(invalid).Single().Path);
+            Assert.Equal("must be a number", PlayerStateErrors.Problems(invalid).Single().Message);
+            var input = Answer(400, "{'error':'invalid_input','message':'Bad.','errors':[{'path':'inputs.slot','message':'is above 4'}]}");
+            Assert.Equal(PlayerStateErrorKind.InvalidInput, PlayerStateErrors.KindOf(input));
+            Assert.Equal("inputs.slot", PlayerStateErrors.Problems(input).Single().Path);
+        }
+
+        [Fact]
+        public void Precondition_failed_reads_failed()
+        {
+            var e = Answer(409, "{'error':'precondition_failed','message':'Can\\u0027t.','failed':[{'index':0,'check':'owns','message':'no such card'},{'read':'level','message':'too low'}]}");
+            Assert.Equal(PlayerStateErrorKind.PreconditionFailed, PlayerStateErrors.KindOf(e));
+            var failed = PlayerStateErrors.FailedChecks(e);
+            Assert.Equal(2, failed.Count);
+            Assert.Equal("owns", failed[0]);
+        }
+
+        [Fact]
+        public void On_cooldown_reads_until_and_too_fast_reads_finish_after()
+        {
+            var cool = Answer(409, "{'error':'on_cooldown','message':'Resting.','until':'2026-12-29T10:05:00Z'}");
+            Assert.Equal(PlayerStateErrorKind.OnCooldown, PlayerStateErrors.KindOf(cool));
+            Assert.Equal(new DateTimeOffset(2026, 12, 29, 10, 5, 0, TimeSpan.Zero), PlayerStateErrors.CooldownUntil(cool));
+            var fast = Answer(409, "{'error':'too_fast','message':'Too soon.','finish_after':'2026-12-29T10:00:30Z'}");
+            Assert.Equal(PlayerStateErrorKind.TooFast, PlayerStateErrors.KindOf(fast));
+            Assert.Equal(new DateTimeOffset(2026, 12, 29, 10, 0, 30, TimeSpan.Zero), PlayerStateErrors.FinishAfter(fast));
+        }
+
+        [Fact]
+        public void Already_claimed_reads_claim_id()
+        {
+            var e = Answer(409, "{'error':'already_claimed','message':'Paid before.','claim_id':'clm-42'}");
+            Assert.Equal(PlayerStateErrorKind.AlreadyClaimed, PlayerStateErrors.KindOf(e));
+            Assert.True(PlayerStateErrors.IsAlreadyClaimed(e));
+            Assert.Equal("clm-42", PlayerStateErrors.ClaimId(e));
+            Assert.Null(PlayerStateErrors.ClaimId(Answer(409, "{'error':'busy'}")));
+        }
+
+        [Fact]
+        public void The_old_nested_extra_shape_still_reads()
+        {
+            var poor = Answer(402, "{'error':'insufficient','message':'Not enough gold.','extra':{'kind':'gold','need':500,'have':120}}");
+            var s = PlayerStateErrors.Shortfall(poor);
+            Assert.Equal("gold", s.Kind);
+            Assert.Equal(500, s.Need);
+            Assert.Equal(120, s.Have);
+            Assert.Equal(7, PlayerStateErrors.CurrentVersion(Answer(409, "{'error':'stale_version','extra':{'current_version':7}}")));
+            Assert.Equal("value.hp", PlayerStateErrors.Problems(Answer(422, "{'error':'invalid','extra':{'errors':[{'path':'value.hp','message':'x'}]}}")).Single().Path);
+            Assert.Equal(new[] { "owns" }, PlayerStateErrors.FailedChecks(Answer(409, "{'error':'precondition_failed','extra':{'failed':[{'check':'owns'}]}}")));
+            Assert.Equal(new DateTimeOffset(2026, 12, 29, 10, 5, 0, TimeSpan.Zero), PlayerStateErrors.CooldownUntil(Answer(409, "{'error':'on_cooldown','extra':{'until':'2026-12-29T10:05:00Z'}}")));
+            Assert.Equal(new DateTimeOffset(2026, 12, 29, 10, 0, 30, TimeSpan.Zero), PlayerStateErrors.FinishAfter(Answer(409, "{'error':'too_fast','extra':{'finish_after':'2026-12-29T10:00:30Z'}}")));
+            Assert.Equal("clm-42", PlayerStateErrors.ClaimId(Answer(409, "{'error':'already_claimed','extra':{'claim_id':'clm-42'}}")));
+        }
+
+        [Fact]
+        public void A_flat_field_wins_over_the_same_one_under_extra()
+        {
+            var e = Answer(409, "{'error':'stale_version','current_version':9,'extra':{'current_version':7}}");
+            Assert.Equal(9, PlayerStateErrors.CurrentVersion(e));
+        }
     }
 
     public class AttemptTests

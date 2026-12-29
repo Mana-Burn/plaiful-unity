@@ -323,6 +323,12 @@ namespace PlaifulSdk
         /// <summary><c>404 player_state_not_provisioned</c>: the game isn't caught up here (no player-state table).</summary>
         NotProvisioned,
 
+        /// <summary>
+        /// <c>409 already_claimed</c>: this claim was paid before (by another request: a retry of the same request id
+        /// replays instead). Treat it as done; nothing was paid now (<see cref="PlayerStateErrors.ClaimId"/>).
+        /// </summary>
+        AlreadyClaimed,
+
         /// <summary>Anything else.</summary>
         Other,
     }
@@ -435,6 +441,9 @@ namespace PlaifulSdk
         /// <summary><c>404</c>: no player-state table for the game here.</summary>
         public const string NotProvisioned = "player_state_not_provisioned";
 
+        /// <summary><c>409</c>: the claim was paid before (<c>claim_id</c>).</summary>
+        public const string AlreadyClaimed = "already_claimed";
+
         /// <summary>The SDK refused to send a request as built (nothing was sent).</summary>
         public const string InvalidRequest = "invalid_request";
 
@@ -470,6 +479,7 @@ namespace PlaifulSdk
                 case RateLimited: return PlayerStateErrorKind.RateLimited;
                 case BackstopReached: return PlayerStateErrorKind.BackstopReached;
                 case NotProvisioned: return PlayerStateErrorKind.NotProvisioned;
+                case AlreadyClaimed: return PlayerStateErrorKind.AlreadyClaimed;
             }
 
             switch (error.Code)
@@ -523,6 +533,12 @@ namespace PlaifulSdk
             return KindOf(error) == PlayerStateErrorKind.TooFast;
         }
 
+        /// <summary>True for <c>409 already_claimed</c>: the claim was paid before, so the thing is done (nothing paid now).</summary>
+        public static bool IsAlreadyClaimed(PlaifulError error)
+        {
+            return KindOf(error) == PlayerStateErrorKind.AlreadyClaimed;
+        }
+
         /// <summary>True for <c>429</c> (<c>rate_limited</c> or <c>backstop_reached</c>).</summary>
         public static bool IsRateLimited(PlaifulError error)
         {
@@ -534,15 +550,14 @@ namespace PlaifulSdk
         public static InsufficientBalance Shortfall(PlaifulError error)
         {
             if (!IsInsufficient(error) || error.Details == null) return null;
-            var d = error.Details;
-            return new InsufficientBalance(JsonRead.Str(d, "kind"), JsonRead.Long(d, "need") ?? 0, JsonRead.Long(d, "have") ?? 0);
+            return new InsufficientBalance(JsonRead.Str(Field(error, "kind")), JsonRead.Long(Field(error, "need")) ?? 0, JsonRead.Long(Field(error, "have")) ?? 0);
         }
 
-        /// <summary>The checks <c>409 precondition_failed</c> names (<c>failed</c>), or empty.</summary>
+        /// <summary>The checks <c>409 precondition_failed</c> (or <c>requirements_not_met</c>) names (<c>failed</c>), or empty.</summary>
         public static IReadOnlyList<string> FailedChecks(PlaifulError error)
         {
             var list = new List<string>();
-            var failed = error?.Details?["failed"];
+            var failed = Field(error, "failed");
             if (failed is JArray a)
             {
                 foreach (var t in a) Add(list, t);
@@ -558,20 +573,32 @@ namespace PlaifulSdk
         /// <summary>When the cooldown in <c>409 on_cooldown</c> ends (<c>until</c>, the server's clock), or null.</summary>
         public static DateTimeOffset? CooldownUntil(PlaifulError error)
         {
-            return error?.Details == null ? null : PlayerStateJson.Time(error.Details["until"] ?? error.Details["cooldown_until"]);
+            return PlayerStateJson.Time(Field(error, "until") ?? Field(error, "cooldown_until"));
+        }
+
+        /// <summary>When a <c>409 too_fast</c> attempt can be finished (<c>finish_after</c>, the server's clock), or null.</summary>
+        public static DateTimeOffset? FinishAfter(PlaifulError error)
+        {
+            return PlayerStateJson.Time(Field(error, "finish_after"));
         }
 
         /// <summary>The server's version in <c>409 stale_version</c> (<c>current_version</c>), or null.</summary>
         public static long? CurrentVersion(PlaifulError error)
         {
-            return error?.Details == null ? null : JsonRead.Long(error.Details, "current_version");
+            return JsonRead.Long(Field(error, "current_version"));
+        }
+
+        /// <summary>The claim <c>409 already_claimed</c> names (<c>claim_id</c>), or null.</summary>
+        public static string ClaimId(PlaifulError error)
+        {
+            return JsonRead.Str(Field(error, "claim_id"));
         }
 
         /// <summary>The problems in <c>400 invalid_input</c> or <c>422 invalid</c> (<c>errors: [{path, message}]</c>), or empty.</summary>
         public static IReadOnlyList<InputProblem> Problems(PlaifulError error)
         {
             var list = new List<InputProblem>();
-            if (!(error?.Details?["errors"] is JArray a)) return list;
+            if (!(Field(error, "errors") is JArray a)) return list;
             foreach (var t in a)
             {
                 if (t is JObject o) list.Add(new InputProblem(JsonRead.Str(o, "path"), JsonRead.Str(o, "message") ?? o.ToString(Formatting.None)));
@@ -579,6 +606,20 @@ namespace PlaifulSdk
             }
 
             return list;
+        }
+
+        /// <summary>
+        /// A refusal's field: at the top of the error body (<c>{error, message, kind, need, have}</c>, as the server answers
+        /// now), else under <c>extra</c> (<c>{error, message, extra: {…}}</c>, as it answered before).
+        /// </summary>
+        private static JToken Field(PlaifulError error, string name)
+        {
+            var d = error?.Details;
+            if (d == null) return null;
+            var t = d[name];
+            if (t != null && t.Type != JTokenType.Null) return t;
+            t = (d["extra"] as JObject)?[name];
+            return t != null && t.Type != JTokenType.Null ? t : null;
         }
 
         internal static PlaifulError InvalidRequestError(string message)

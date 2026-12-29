@@ -590,9 +590,11 @@ if (!r.Ok) switch (PlayerStateErrors.KindOf(r.Error))
 {
     case PlayerStateErrorKind.Insufficient: ShowNotEnough(PlayerStateErrors.Shortfall(r.Error)); break; // kind, need, have
     case PlayerStateErrorKind.PreconditionFailed: ShowCantYet(PlayerStateErrors.FailedChecks(r.Error)); break;
+    case PlayerStateErrorKind.AlreadyClaimed: MarkDone(PlayerStateErrors.ClaimId(r.Error)); break; // paid before: done
     case PlayerStateErrorKind.RateLimited: ShowSlowDown(); break;
     case PlayerStateErrorKind.Unavailable: ShowTryAgain(); break; // offline: running it again is safe
 }
+else foreach (var reward in r.Value.Rewards) ShowLoot(reward); // what the server picked: xp, currencies, items
 ```
 
 - **Exactly once:** every run carries a request id, kept on disk until the server answers. With no answer, running
@@ -600,6 +602,13 @@ if (!r.Ok) switch (PlayerStateErrors.KindOf(r.Error))
   (`Replayed`) instead of charging twice. Pass your own `requestId` for one intent you rebuild later.
 - **Never offline:** an action needs the server's answer; nothing is applied before it arrives. The result also has
   `Price`, `Changed` versions, `Offers` (redeem one as the next action's `offer` input) and `Minted` record ids.
+- **Rewards:** when the server picks what an action pays (a dungeon pickup, an onboarding reward), `Rewards` lists it
+  (`rewards: [{xp, currencies, items}]`, each a `RewardSummary`: `Xp` by track, `Currencies` by kind, `Items` as sent),
+  already in `Balances`, the sections and progression; empty when it picked nothing.
+- **Refusals:** the `PlayerStateErrors` helpers read the fields the server puts at the top of the error body
+  (`Shortfall`: `kind`, `need`, `have`; `FailedChecks`: `failed`; `CurrentVersion`; `Problems`: `errors`;
+  `CooldownUntil`: `until`; `FinishAfter`: `finish_after`; `ClaimId`: `claim_id`). `r.Error.Details` is the whole body.
+  `already_claimed` means another request was paid for this claim before: treat it as done.
 
 ### Attempts: rewards from play on the device
 

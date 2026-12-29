@@ -89,6 +89,10 @@ namespace PlaifulSdk
             }
 
             Minted = minted.Where(x => !string.IsNullOrEmpty(x)).ToList();
+            var rewards = Raw["rewards"];
+            Rewards = rewards is JArray ra
+                ? ra.OfType<JObject>().Select(x => new RewardSummary(x)).ToList()
+                : rewards is JObject ro ? new List<RewardSummary> { new RewardSummary(ro) } : new List<RewardSummary>();
         }
 
         /// <summary>The action.</summary>
@@ -114,6 +118,13 @@ namespace PlaifulSdk
 
         /// <summary>The ids of records it minted.</summary>
         public IReadOnlyList<string> Minted { get; }
+
+        /// <summary>
+        /// What the server picked and paid (<c>rewards: [{xp, currencies, items}]</c>: a dungeon pickup's roll, an
+        /// onboarding reward…), to show the player; empty when it picked nothing. Already in <see cref="Balances"/>,
+        /// the sections and progression.
+        /// </summary>
+        public IReadOnlyList<RewardSummary> Rewards { get; }
 
         /// <summary>The server's answer.</summary>
         public JObject Raw { get; }
@@ -224,7 +235,9 @@ namespace PlaifulSdk
         /// and <c>_ . : -</c>); null reuses the kept id of an unanswered run of the same action and inputs, else makes a
         /// new one. Fails with the server's refusal (<see cref="PlayerStateErrors.KindOf"/>: <c>insufficient</c>,
         /// <c>precondition_failed</c>, <c>rate_limited</c>…) or, with no answer, <see cref="PlayerStateErrorKind.Unavailable"/>
-        /// (run it again later: the kept id makes that safe).
+        /// (run it again later: the kept id makes that safe). <see cref="PlayerStateErrorKind.AlreadyClaimed"/>
+        /// (<see cref="PlayerStateErrors.IsAlreadyClaimed"/>) means another request was paid for this claim before: treat
+        /// it as done.
         /// </summary>
         public async Task<PlaifulResult<ActionResult>> RunAsync(string actionId, object inputs = null, string requestId = null, CancellationToken cancellationToken = default)
         {

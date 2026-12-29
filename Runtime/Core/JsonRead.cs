@@ -10,7 +10,11 @@ namespace PlaifulSdk
     {
         public static string Str(JToken o, string name)
         {
-            var t = o is JObject j ? j[name] : null;
+            return Str(o is JObject j ? j[name] : null);
+        }
+
+        public static string Str(JToken t)
+        {
             if (t == null) return null;
             switch (t.Type)
             {

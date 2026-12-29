@@ -46,6 +46,7 @@ namespace PlaifulSdk
             Type = JsonRead.Str(o, "type");
             Result = JsonRead.Str(o, "result");
             Reason = JsonRead.Str(o, "reason");
+            ClaimId = JsonRead.Str(o, "claim_id");
             Rewards = RewardSummary.ReadOrNull(o["rewards"]) ?? new RewardSummary(new JObject());
             Raw = (JObject)o.DeepClone();
         }
@@ -61,6 +62,12 @@ namespace PlaifulSdk
 
         /// <summary>Why it was refused, or null.</summary>
         public string Reason { get; }
+
+        /// <summary>The claim it was paid (or already paid) under, or null.</summary>
+        public string ClaimId { get; }
+
+        /// <summary>True for <c>already_claimed</c>: paid before, so done; nothing paid now.</summary>
+        public bool AlreadyClaimed => Result == PlayerStateErrors.AlreadyClaimed;
 
         /// <summary>What it paid.</summary>
         public RewardSummary Rewards { get; }
@@ -337,7 +344,8 @@ namespace PlaifulSdk
 
                 _items.Remove(item);
                 Save();
-                PlaifulLog.Warning("The server refused a kept progression commit (" + error + "); it's dropped.");
+                if (PlayerStateErrors.IsAlreadyClaimed(error)) PlaifulLog.Info("A kept progression commit was already paid (" + error + "); it's done.");
+                else PlaifulLog.Warning("The server refused a kept progression commit (" + error + "); it's dropped.");
                 Raise(Dropped, item, error);
                 return (null, error, false);
             }

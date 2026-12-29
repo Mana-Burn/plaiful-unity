@@ -214,7 +214,7 @@ namespace PlaifulSdk
         }
     }
 
-    /// <summary>What a reward paid or will pay (an attempt's frozen roll, a commit's event): currencies, XP, items.</summary>
+    /// <summary>What a reward paid or will pay (an attempt's frozen roll, a commit's event, an action's pick): currencies, XP, items.</summary>
     public sealed class RewardSummary
     {
         internal RewardSummary(JToken raw)
