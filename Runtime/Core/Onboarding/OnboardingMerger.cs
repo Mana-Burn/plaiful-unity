@@ -178,6 +178,10 @@ namespace PlaifulSdk
     /// <c>clear: ["children"]</c> takes built-in children out (they leave the tree: <see cref="OnboardingManifest.Detached"/>).
     /// Children are ordered by their list, then by <c>sort_order</c>.</item>
     /// <item>Kinds the build doesn't know (<see cref="OnboardingMergeOptions"/>) are kept and logged.</item>
+    /// <item>A reward-only step (<see cref="OnboardingStep.IsRewardOnly"/>: rewards a tutorial the game runs in its own
+    /// code pays through <c>onboarding.reward</c>) is never run, so it's left out: a built-in step or server row with it
+    /// isn't in the manifest, a row with it never changes a built-in step of the same id, and the cohort's override or
+    /// switch-off of one is ignored. The server never sends one; this is the defence if it does.</item>
     /// </list>
     /// Built-in steps are copied, never changed.
     /// </summary>
@@ -194,12 +198,20 @@ namespace PlaifulSdk
             var builtInIds = new HashSet<string>(StringComparer.Ordinal);
             var builtInChildren = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             var builtInParentIds = new Dictionary<string, string>(StringComparer.Ordinal);
+            // Reward-only steps: never run, so never in the manifest (and nothing the cohort says about one applies).
+            var rewardOnly = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var source in builtIn ?? Enumerable.Empty<OnboardingStep>())
             {
                 if (source == null || string.IsNullOrEmpty(source.StepId))
                 {
                     warnings.Add("A built-in step has no step_id; skipped.");
+                    continue;
+                }
+
+                if (source.IsRewardOnly)
+                {
+                    if (!all.ContainsKey(source.StepId)) rewardOnly.Add(source.StepId);
                     continue;
                 }
 
@@ -229,6 +241,12 @@ namespace PlaifulSdk
             {
                 if (row == null || string.IsNullOrEmpty(row.StepId)) continue;
                 var id = row.StepId;
+                if (row.IsRewardOnly)
+                {
+                    if (!all.ContainsKey(id)) rewardOnly.Add(id);
+                    continue;
+                }
+
                 var origin = row.Origin;
                 if (origin != null && origin != "override" && origin != "added")
                 {
@@ -265,7 +283,7 @@ namespace PlaifulSdk
             {
                 foreach (var kv in cohort.StepOverrides)
                 {
-                    if (kv.Value == null) continue;
+                    if (kv.Value == null || rewardOnly.Contains(kv.Key)) continue;
                     if (!all.TryGetValue(kv.Key, out var target))
                     {
                         warnings.Add("Cohort " + cohort.CohortId + " overrides step " + kv.Key + ", which isn't in this build or the server's steps; skipped.");
@@ -283,7 +301,7 @@ namespace PlaifulSdk
             {
                 foreach (var id in cohort.DisabledSteps)
                 {
-                    if (id == null) continue;
+                    if (id == null || rewardOnly.Contains(id)) continue;
                     if (!all.TryGetValue(id, out var target))
                     {
                         warnings.Add("Cohort " + cohort.CohortId + " switches off step " + id + ", which isn't here; ignored.");

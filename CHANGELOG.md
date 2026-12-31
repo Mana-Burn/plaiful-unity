@@ -3,6 +3,22 @@
 All notable changes to this package are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.11.0-beta.4] - 2026-12-31
+
+### Added
+- Reward-only onboarding steps: `OnboardingStep.RewardOnly` (`reward_only`) and `IsRewardOnly`. A reward-only step
+  only pays: rewards a tutorial the game runs in its own code (not as onboarding steps) has the server pay once, through
+  the game's `onboarding.reward` action with the step's id. It's never run as onboarding.
+
+### Changed
+- `Onboarding.Merge` leaves reward-only steps out, so the game's runner never schedules one (a root with no conditions
+  would otherwise fire at once and count as onboarding progress). A built-in step or server row marked reward-only isn't
+  in the manifest, a row marked reward-only never changes the built-in step of its id, and the cohort's override or
+  switch-off of one is ignored. The server leaves them out of `GET /game/onboarding` already; this is the defence if
+  one arrives (an older server, a kept copy). The OnboardingBuiltIn sample's runner skips them too.
+- `OnboardingBuiltInManifest.Validate` names a built-in step marked `reward_only` (it's a server step, not one the build
+  runs; the server refuses it).
+
 ## [0.11.0-beta.3] - 2026-12-29
 
 ### Changed

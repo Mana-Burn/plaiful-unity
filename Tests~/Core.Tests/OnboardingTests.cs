@@ -196,6 +196,41 @@ namespace PlaifulSdk.Tests
         }
 
         [Fact]
+        public void A_reward_only_step_is_never_in_the_manifest_so_the_runner_never_schedules_it()
+        {
+            // The server leaves them out of the launch read; were one sent (an older server, a cached copy), Merge skips
+            // it: a root with no conditions would otherwise fire at once and count as onboarding progress.
+            var config = Ob.Config(
+                "[{'step_id':'DaggerCraft','origin':'added','reward_only':true,'rewards':[{'item':'blueprint_dagger_simple','amount':1},{'currency':'burn','amount':2}]}," +
+                "{'step_id':'move','origin':'override','reward_only':true,'display_name':'Paid','rewards':[{'currency':'gold','amount':5}]}," +
+                "{'step_id':'intro','children':['move','attack','DaggerCraft']}," +
+                "{'step_id':'dodge','origin':'added','display_name':'Dodge','reward_only':false}]",
+                "{'cohort_id':'short','step_overrides':{'DaggerCraft':{'display_name':'x'},'attack':{'reward_only':true}},'disabled_steps':['DaggerCraft']}");
+            Assert.Equal("DaggerCraft", config.Steps[0].StepId);
+            Assert.True(config.Steps[0].IsRewardOnly);
+            var m = Ob.Merge(config);
+            Assert.Null(m.Get("DaggerCraft"));
+            Assert.DoesNotContain(m.Steps, s => s.IsRewardOnly);
+            Assert.DoesNotContain(m.Detached, s => s.StepId == "DaggerCraft");
+            Assert.Equal(new[] { "intro", "move", "attack", "shop", "dodge" }, Ob.Ids(m.Steps));
+            Assert.Equal(new[] { "move", "attack" }, m.Get("intro").Children.ToArray());
+            // A reward-only row never changes the built-in step of its id: move runs as the build has it.
+            Assert.Equal("Move", m.Get("move").DisplayName);
+            Assert.Equal(OnboardingStepOrigin.BuiltIn, m.OriginOf("move"));
+            // A cohort can't make a step reward-only; its override and switch-off of a reward-only step are ignored, quietly.
+            Assert.False(m.Get("attack").IsRewardOnly);
+            Assert.DoesNotContain(m.Warnings, w => w.Contains("DaggerCraft") && !w.Contains("lists child"));
+            Assert.Equal(OnboardingStepOrigin.Added, m.OriginOf("dodge"));
+
+            // A built-in step marked reward-only (never published: Validate refuses it) is skipped too.
+            var built = Ob.BuiltIn();
+            built.Add(Ob.Step("{'step_id':'ArmorCraft','reward_only':true,'rewards':[{'item':'hide_wolf','amount':6}]}"));
+            var b = OnboardingMerger.Merge(built, null, new OnboardingMergeOptions { LogWarnings = false });
+            Assert.Null(b.Get("ArmorCraft"));
+            Assert.Contains(OnboardingBuiltInManifest.Export("1.0", built).Validate(), p => p.Contains("ArmorCraft") && p.Contains("reward_only"));
+        }
+
+        [Fact]
         public void An_added_row_for_a_step_the_build_has_applies_as_an_override()
         {
             var m = Ob.Merge(Ob.Config("[{'step_id':'move','origin':'added','display_name':'Walk'}]"));

@@ -58,7 +58,9 @@ namespace PlaifulSdk.Samples
 
         private async void CompleteNext()
         {
-            var next = _manifest.Steps.FirstOrDefault(s => _manifest.IsActive(s.StepId) && !_progress.IsCompleted(s.StepId));
+            // Merge already leaves reward-only steps out (they're paid by onboarding.reward, never run); a runner of
+            // its own should skip one too.
+            var next = _manifest.Steps.FirstOrDefault(s => !s.IsRewardOnly && _manifest.IsActive(s.StepId) && !_progress.IsCompleted(s.StepId));
             if (next == null) return;
             _busy = true;
             var now = DateTime.UtcNow;

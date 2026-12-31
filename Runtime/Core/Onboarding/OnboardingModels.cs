@@ -61,6 +61,14 @@ namespace PlaifulSdk
         [JsonProperty("analytics_step_number", NullValueHandling = NullValueHandling.Ignore)] public int? AnalyticsStepNumber { get; set; }
 
         /// <summary>
+        /// True on a reward-only server step: rewards a tutorial the game runs in its own code pays through its
+        /// <c>onboarding.reward</c> action, once per player. It's never run as onboarding:
+        /// <see cref="OnboardingMerger.Merge"/> leaves it out, so the game's runner never schedules it. The server
+        /// leaves it out of the launch read too; the SDK skips one anyway.
+        /// </summary>
+        [JsonProperty("reward_only", NullValueHandling = NullValueHandling.Ignore)] public bool? RewardOnly { get; set; }
+
+        /// <summary>
         /// On a server row: <c>"override"</c> (changes a built-in step) or <c>"added"</c> (a server-only step). Null on
         /// built-in steps and in a merged manifest.
         /// </summary>
@@ -78,6 +86,9 @@ namespace PlaifulSdk
 
         /// <summary>True unless <see cref="Enabled"/> is false.</summary>
         [JsonIgnore] public bool IsEnabled => Enabled != false;
+
+        /// <summary>True when <see cref="RewardOnly"/> is true: a step that only pays, never run.</summary>
+        [JsonIgnore] public bool IsRewardOnly => RewardOnly == true;
 
         /// <summary>A deep copy.</summary>
         public OnboardingStep Clone()
@@ -515,7 +526,7 @@ namespace PlaifulSdk
 
         /// <summary>
         /// What would make the publish wrong: no build, a step with no id, the same id twice, a server-only field
-        /// (<c>origin</c>, <c>clear</c>), a child or parent that isn't a step, a step under two parents, or a parent id
+        /// (<c>origin</c>, <c>clear</c>, <c>reward_only</c>), a child or parent that isn't a step, a step under two parents, or a parent id
         /// that disagrees with the parent's children. Empty when it's fine.
         /// </summary>
         public IReadOnlyList<string> Validate()
@@ -535,6 +546,7 @@ namespace PlaifulSdk
                 if (ids.ContainsKey(s.StepId)) problems.Add("step " + s.StepId + " appears twice.");
                 else ids[s.StepId] = s;
                 if (s.Origin != null || s.Clear != null) problems.Add("step " + s.StepId + ": origin and clear belong on server rows, not built-in steps.");
+                if (s.IsRewardOnly) problems.Add("step " + s.StepId + ": reward_only belongs on a server step (plaiful onboarding steps push), not a step the build runs.");
             }
 
             var parentOf = new Dictionary<string, string>(StringComparer.Ordinal);

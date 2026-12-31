@@ -485,7 +485,9 @@ var saved = await Plaiful.Onboarding.Progress.SaveAsync(profile, progress);  // 
   got: `Network`, `Cache` (the kept copy; `IsCurrent` when a `304` confirmed it) or `BuiltInOnly` (no server
   onboarding, or offline with nothing kept). It never fails for the network.
 - **The merge:** a row changes only the fields it has; an empty list never clears (only `clear` does); a row that
-  overrides a step your build doesn't have is skipped; the cohort applies last and can switch steps off. Pass
+  overrides a step your build doesn't have is skipped; the cohort applies last and can switch steps off. A reward-only
+  step (`reward_only`: rewards a tutorial you run in your own code pays through your `onboarding.reward` action) is
+  never in the manifest, so your runner never schedules it. Pass
   `OnboardingMergeOptions.FromVocabulary(...)` to have kinds your build doesn't know named in `manifest.Warnings`
   (they're kept: you decide). Your built-in list is never changed.
 - **Events:** `onboarding_step_triggered`, `_completed` (`duration_ms`), `_skipped` (`reason`) and
